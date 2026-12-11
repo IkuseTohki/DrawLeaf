@@ -1,0 +1,323 @@
+/**
+ * メインコントローラ: 自動整列・ズーム・ネットワークイベント・右クリックメニュー・ショートカット・起動
+ */
+(function (DL) {
+  "use strict";
+
+  // 履歴ボタン & 誤閉じ防止
+  document.getElementById("btn-undo").addEventListener("click", DL.performUndo);
+  document.getElementById("btn-redo").addEventListener("click", DL.performRedo);
+
+  window.addEventListener("beforeunload", (e) => {
+    if (DL.isDirty) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  });
+
+  // ネットワーク選択イベント
+  DL.network.on("selectNode", (params) => {
+    if (params.nodes.length > 1) DL.showMultiNodeInspector(params.nodes);
+    else if (params.nodes.length === 1) DL.showNodeInspector(params.nodes[0]);
+  });
+
+  DL.network.on("selectEdge", (params) => {
+    if (params.edges.length > 0 && params.nodes.length === 0) DL.showEdgeInspector(params.edges[0]);
+  });
+
+  DL.network.on("doubleClick", (params) => {
+    if (params.edges.length === 1 && params.nodes.length === 0) DL.openCrudEditorById(params.edges[0]);
+  });
+
+  DL.network.on("deselectNode", (params) => {
+    if (params.nodes.length > 1) DL.showMultiNodeInspector(params.nodes);
+    else if (params.nodes.length === 1) DL.showNodeInspector(params.nodes[0]);
+    else if (DL.currentSearchQuery) DL.renderSearchResultsCard();
+    else DL.hideInspector();
+  });
+
+  DL.network.on("deselectEdge", () => {
+    if (DL.network.getSelectedNodes().length === 0) {
+      if (DL.currentSearchQuery) DL.renderSearchResultsCard();
+      else DL.hideInspector();
+    }
+  });
+
+  // 自動階層整列
+  const btnAutoLayout = document.getElementById("btn-auto-layout");
+  let isAutoLayoutRunning = false;
+  btnAutoLayout.addEventListener("click", () => {
+    if (isAutoLayoutRunning) return;
+    isAutoLayoutRunning = true;
+    DL.pushHistory();
+
+    btnAutoLayout.classList.add("active-toggle");
+
+    DL.network.setOptions({
+      layout: { hierarchical: { enabled: true, direction: "UD", sortMethod: "directed", levelSeparation: 130, nodeSpacing: 190 } }
+    });
+
+    setTimeout(() => {
+      DL.syncAllPositions();
+      const posUpdates = Object.entries(DL.docData.layout.positions).map(([id, pos]) => ({
+        id,
+        x: pos.x,
+        y: pos.y
+      })).filter(p => DL.visNodes.get(p.id));
+
+      DL.network.setOptions({ layout: { hierarchical: { enabled: false } } });
+      DL.network.setOptions({
+        physics: { enabled: false },
+        edges: { smooth: { type: "cubicBezier", forceDirection: "none" } }
+      });
+      if (posUpdates.length > 0) DL.visNodes.update(posUpdates);
+
+      btnAutoLayout.classList.remove("active-toggle");
+      isAutoLayoutRunning = false;
+      DL.showToast("階層レイアウトを適用しました（自由配置モード）");
+    }, 450);
+  });
+
+  // ズーム操作
+  document.getElementById("btn-zoom-in").addEventListener("click", () => DL.network.moveTo({ scale: DL.network.getScale() * 1.2 }));
+  document.getElementById("btn-zoom-out").addEventListener("click", () => DL.network.moveTo({ scale: DL.network.getScale() * 0.8 }));
+  document.getElementById("btn-zoom-fit").addEventListener("click", () => DL.network.fit({ animation: true }));
+
+  // ドラッグ履歴記録
+  let dragStartSnapshot = null;
+  DL.network.on("dragStart", (params) => {
+    if (params.nodes.length > 0) {
+      DL.syncAllPositions();
+      dragStartSnapshot = JSON.stringify(DL.docData);
+    }
+  });
+  DL.network.on("dragEnd", (params) => {
+    if (params.nodes.length > 0) {
+      params.nodes.forEach(id => {
+        const pos = DL.network.getPosition(id);
+        if (pos) DL.docData.layout.positions[id] = { x: Math.round(pos.x), y: Math.round(pos.y) };
+      });
+      if (dragStartSnapshot) {
+        DL.undoStack.push(dragStartSnapshot);
+        if (DL.undoStack.length > DL.MAX_HISTORY) DL.undoStack.shift();
+        DL.redoStack = [];
+        DL.updateUndoRedoButtons();
+        DL.markDirty(true);
+        dragStartSnapshot = null;
+      }
+    }
+  });
+
+  DL.syncAllPositions = function () {
+    [...DL.docData.nodes, ...DL.docData.entities, ...(DL.docData.annotations || [])].forEach(item => {
+      try {
+        const pos = DL.network.getPosition(item.id);
+        if (pos && !isNaN(pos.x)) {
+          DL.docData.layout.positions[item.id] = { x: Math.round(pos.x), y: Math.round(pos.y) };
+        }
+      } catch (e) {}
+    });
+  };
+
+  DL.renderFromData = function (fitView = true) {
+    DL.visNodes.clear();
+    DL.visEdges.clear();
+    DL.hideInspector();
+    DL.syncHeaderProjectName();
+    DL.renderLayerDrawer();
+    DL.updateLayerSelects();
+
+    DL.docData.nodes.forEach(node => DL.visNodes.add(DL.createVisNodeConfig(node, DL.docData.layout?.positions?.[node.id])));
+    DL.docData.entities.forEach(ent => DL.visNodes.add(DL.createVisEntityConfig(ent, DL.docData.layout?.positions?.[ent.id])));
+    (DL.docData.annotations || []).forEach(ann => {
+      DL.visNodes.add(DL.createVisAnnotationConfig(ann, DL.docData.layout?.positions?.[ann.id]));
+      if (ann.kind === "callout" && ann.attachedTo) DL.visEdges.add(DL.createCalloutLinkEdgeConfig(ann));
+    });
+    (DL.docData.callEdges || []).forEach(e => DL.visEdges.add(DL.createVisCallEdgeConfig(e)));
+    (DL.docData.crudEdges || []).forEach(e => DL.visEdges.add(DL.createVisCrudEdgeConfig(e)));
+
+    if (DL.currentViewMode === "matrix") DL.renderMatrixTable();
+    if (fitView) setTimeout(() => DL.network.fit({ animation: true }), 80);
+  };
+
+  // 右クリックコンテキストメニュー
+  const contextMenu = document.getElementById("context-menu");
+  DL.graphContainer.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const rect = DL.graphContainer.getBoundingClientRect();
+    const domPos = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const canvasPos = DL.network.DOMtoCanvas(domPos);
+    const hitNodeId = DL.network.getNodeAt(domPos);
+    const hitEdgeId = hitNodeId ? null : DL.network.getEdgeAt(domPos);
+
+    contextMenu.innerHTML = "";
+    if (hitNodeId) {
+      DL.network.selectNodes([hitNodeId]);
+      DL.showNodeInspector(hitNodeId);
+      addCtxItem("🔗 ここから接続", () => DL.toggleEdgeMode(true));
+      addCtxItem("📋 ノードを複製", () => duplicateNode(hitNodeId));
+      addCtxSep();
+      addCtxItem("🗑 削除 (Del)", () => DL.deleteSelectedElements(), true);
+    } else if (hitEdgeId) {
+      DL.network.selectEdges([hitEdgeId]);
+      DL.showEdgeInspector(hitEdgeId);
+      if (DL.docData.crudEdges.some(c => c.id === hitEdgeId)) {
+        addCtxItem("⚙ CRUD / 操作設定を編集", () => DL.openCrudEditorById(hitEdgeId));
+      }
+      addCtxItem("🗑 エッジを削除 (Del)", () => DL.deleteSelectedElements(), true);
+    } else {
+      addCtxItem("＋ ここにメソッドを追加", () => { DL.pendingSpawnPos = { x: Math.round(canvasPos.x), y: Math.round(canvasPos.y) }; DL.openMethodModal(); });
+      addCtxItem("＋ ここにプロパティを追加", () => { DL.pendingSpawnPos = { x: Math.round(canvasPos.x), y: Math.round(canvasPos.y) }; DL.openPropertyModal(); });
+      addCtxItem("＋ ここにテーブルを追加", () => { DL.pendingSpawnPos = { x: Math.round(canvasPos.x), y: Math.round(canvasPos.y) }; DL.openTableModal(); });
+      addCtxItem("📝 ここにメモを追加", () => { DL.pendingSpawnPos = { x: Math.round(canvasPos.x), y: Math.round(canvasPos.y) }; DL.openAnnotationModal("note"); });
+      addCtxSep();
+      addCtxItem("📐 自動階層整列", () => btnAutoLayout.click());
+      addCtxItem("⊡ 全体を画面に収める", () => DL.network.fit({ animation: true }));
+    }
+
+    contextMenu.style.left = `${Math.min(e.clientX, window.innerWidth - 220)}px`;
+    contextMenu.style.top = `${Math.min(e.clientY, window.innerHeight - 220)}px`;
+    contextMenu.classList.add("open");
+  });
+
+  function addCtxItem(label, onClick, isDanger = false) {
+    const btn = document.createElement("button");
+    btn.className = "ctx-item" + (isDanger ? " danger" : "");
+    btn.textContent = label;
+    btn.addEventListener("click", () => { contextMenu.classList.remove("open"); onClick(); });
+    contextMenu.appendChild(btn);
+  }
+  function addCtxSep() {
+    const sep = document.createElement("div");
+    sep.className = "ctx-sep";
+    contextMenu.appendChild(sep);
+  }
+  document.addEventListener("click", () => contextMenu.classList.remove("open"));
+
+  function duplicateNode(sourceId) {
+    const srcNode = DL.docData.nodes.find(n => n.id === sourceId);
+    const srcEnt = DL.docData.entities.find(e => e.id === sourceId);
+    const srcAnn = DL.docData.annotations.find(a => a.id === sourceId);
+    const srcPos = DL.docData.layout.positions[sourceId] || { x: 0, y: 0 };
+    const newPos = { x: srcPos.x + 40, y: srcPos.y + 40 };
+
+    DL.pushHistory();
+    if (srcNode) {
+      const clone = structuredClone(srcNode);
+      clone.id = DL.generateId("node");
+      clone.name = `${clone.name}_copy`;
+      DL.docData.nodes.push(clone);
+      DL.docData.layout.positions[clone.id] = newPos;
+      DL.visNodes.add(DL.createVisNodeConfig(clone, newPos));
+    } else if (srcEnt) {
+      const clone = structuredClone(srcEnt);
+      clone.id = DL.generateId("ent");
+      clone.name = `${clone.name}_copy`;
+      DL.docData.entities.push(clone);
+      DL.docData.layout.positions[clone.id] = newPos;
+      DL.visNodes.add(DL.createVisEntityConfig(clone, newPos));
+    } else if (srcAnn) {
+      const clone = structuredClone(srcAnn);
+      clone.id = DL.generateId(clone.kind);
+      DL.docData.annotations.push(clone);
+      DL.docData.layout.positions[clone.id] = newPos;
+      DL.visNodes.add(DL.createVisAnnotationConfig(clone, newPos));
+      if (clone.kind === "callout" && clone.attachedTo) DL.visEdges.add(DL.createCalloutLinkEdgeConfig(clone));
+    }
+    DL.showToast("ノードを複製しました");
+  }
+
+  // 削除
+  DL.deleteSelectedElements = function () {
+    const selectedNodes = DL.network.getSelectedNodes();
+    const selectedEdges = DL.network.getSelectedEdges();
+    if (selectedNodes.length === 0 && selectedEdges.length === 0) return;
+
+    DL.pushHistory();
+    selectedNodes.forEach(nodeId => {
+      DL.docData.nodes = DL.docData.nodes.filter(n => n.id !== nodeId);
+      DL.docData.entities = DL.docData.entities.filter(e => e.id !== nodeId);
+      DL.docData.annotations = DL.docData.annotations.filter(a => a.id !== nodeId);
+      delete DL.docData.layout.positions[nodeId];
+
+      DL.docData.annotations.forEach(ann => {
+        if (ann.attachedTo === nodeId) {
+          delete ann.attachedTo;
+          DL.visEdges.remove(`callout_link_${ann.id}`);
+        }
+      });
+      DL.docData.callEdges = DL.docData.callEdges.filter(c => c.fromNodeId !== nodeId && c.toNodeId !== nodeId);
+      DL.docData.crudEdges = DL.docData.crudEdges.filter(c => c.nodeId !== nodeId && c.entityId !== nodeId);
+      DL.visEdges.remove(`callout_link_${nodeId}`);
+      DL.visNodes.remove(nodeId);
+    });
+
+    selectedEdges.forEach(edgeId => {
+      if (String(edgeId).startsWith("callout_link_")) {
+        const annId = String(edgeId).replace("callout_link_", "");
+        const ann = DL.docData.annotations.find(a => a.id === annId);
+        if (ann) delete ann.attachedTo;
+      }
+      DL.docData.callEdges = DL.docData.callEdges.filter(c => c.id !== edgeId);
+      DL.docData.crudEdges = DL.docData.crudEdges.filter(c => c.id !== edgeId);
+      DL.visEdges.remove(edgeId);
+    });
+
+    DL.hideInspector();
+    DL.renderLayerDrawer();
+    DL.showToast("選択要素を削除しました");
+  };
+
+  // キーボードショートカット
+  const searchInput = document.getElementById("search-input");
+  const btnOptCase = document.getElementById("btn-opt-case");
+  const btnOptRegex = document.getElementById("btn-opt-regex");
+  const exportDropdown = document.getElementById("export-dropdown");
+
+  window.addEventListener("keydown", (e) => {
+    const activeEl = document.activeElement;
+    const isInput = activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT");
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+      e.preventDefault(); searchInput.focus(); searchInput.select(); return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault(); document.getElementById("btn-save-json").click(); return;
+    }
+    if (e.altKey && e.key.toLowerCase() === "c") { e.preventDefault(); btnOptCase.click(); return; }
+    if (e.altKey && e.key.toLowerCase() === "r") { e.preventDefault(); btnOptRegex.click(); return; }
+
+    if (e.key === "Escape") {
+      if (document.activeElement === searchInput) { DL.clearSearch(); searchInput.blur(); return; }
+      document.querySelectorAll(".modal-backdrop.active").forEach(m => m.classList.remove("active"));
+      contextMenu.classList.remove("open");
+      exportDropdown.classList.remove("open");
+      if (DL.isEdgeMode) DL.toggleEdgeMode(false);
+      DL.network.unselectAll();
+      DL.hideInspector();
+      return;
+    }
+
+    if (isInput) return;
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      if (e.shiftKey) DL.performRedo(); else DL.performUndo();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+      e.preventDefault(); DL.performRedo(); return;
+    }
+
+    const key = e.key.toLowerCase();
+    if (key === "m") { e.preventDefault(); DL.openMethodModal(); }
+    else if (key === "p") { e.preventDefault(); DL.openPropertyModal(); }
+    else if (key === "t") { e.preventDefault(); DL.openTableModal(); }
+    else if (key === "n") { e.preventDefault(); DL.openAnnotationModal("note"); }
+    else if (key === "e") { e.preventDefault(); DL.toggleEdgeMode(); }
+    else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); DL.deleteSelectedElements(); }
+  });
+
+  // 初期描画
+  DL.renderFromData(false);
+})(window.DrawLeaf = window.DrawLeaf || {});

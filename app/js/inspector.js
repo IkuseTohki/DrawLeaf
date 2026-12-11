@@ -1,0 +1,377 @@
+/**
+ * 右上フローティングインスペクター (直接編集・複数選択・カラーパレット)
+ */
+(function (DL) {
+  "use strict";
+
+  const floatingInspector = document.getElementById("floating-inspector");
+  const inspectorTitle = document.getElementById("inspector-title");
+  const inspectorBody = document.getElementById("inspector-body");
+
+  DL.showInspectorContainer = function (titleText) {
+    floatingInspector.classList.add("visible");
+    inspectorTitle.textContent = titleText;
+  };
+
+  DL.getInspectorBody = function () {
+    return inspectorBody;
+  };
+
+  DL.hideInspector = function () {
+    floatingInspector.classList.remove("visible");
+    inspectorBody.innerHTML = "";
+  };
+
+  document.getElementById("btn-close-inspector").addEventListener("click", () => {
+    DL.network.unselectAll();
+    if (DL.currentSearchQuery && typeof DL.clearSearch === "function") {
+      DL.clearSearch();
+    }
+    DL.hideInspector();
+  });
+
+  function applyCustomColorToId(id, colorObj) {
+    const node = DL.docData.nodes.find(n => n.id === id);
+    if (node) {
+      if (colorObj) node.color = colorObj; else delete node.color;
+      const cfg = DL.createVisNodeConfig(node, null);
+      DL.visNodes.update({ id, color: cfg.color, font: cfg.font });
+      return;
+    }
+    const ent = DL.docData.entities.find(e => e.id === id);
+    if (ent) {
+      if (colorObj) ent.color = colorObj; else delete ent.color;
+      const cfg = DL.createVisEntityConfig(ent, null);
+      DL.visNodes.update({ id, color: cfg.color, font: cfg.font });
+      return;
+    }
+    const ann = DL.docData.annotations.find(a => a.id === id);
+    if (ann) {
+      if (colorObj) ann.color = colorObj; else delete ann.color;
+      const cfg = DL.createVisAnnotationConfig(ann, null);
+      DL.visNodes.update({ id, color: cfg.color, font: cfg.font });
+    }
+  }
+
+  function renderColorPaletteUI(targetItem, defaultLabel) {
+    const wrap = document.createElement("div");
+    wrap.className = "info-group";
+    wrap.style.borderTop = "1px solid var(--border)";
+    wrap.style.paddingTop = "10px";
+    wrap.innerHTML = `
+      <span class="info-label">個別カラー</span>
+      <div class="color-palette"></div>
+      <button class="btn color-reset-btn" style="align-self:flex-start; margin-top:4px; font-size:0.74rem;">⚪ 標準（${DL.escapeHtml(defaultLabel)}）に戻す</button>
+    `;
+    const paletteEl = wrap.querySelector(".color-palette");
+    DL.PRESET_COLORS.forEach(c => {
+      const btn = document.createElement("button");
+      btn.className = "color-chip-btn";
+      btn.title = c.name;
+      btn.style.background = c.bg;
+      btn.style.borderColor = c.border;
+      if (targetItem.color && targetItem.color.background === c.bg) btn.classList.add("selected");
+      btn.addEventListener("click", () => {
+        DL.pushHistory();
+        applyCustomColorToId(targetItem.id, { background: c.bg, border: c.border, text: c.text });
+        DL.showNodeInspector(targetItem.id);
+      });
+      paletteEl.appendChild(btn);
+    });
+    wrap.querySelector(".color-reset-btn").addEventListener("click", () => {
+      DL.pushHistory();
+      applyCustomColorToId(targetItem.id, null);
+      DL.showNodeInspector(targetItem.id);
+    });
+    return wrap;
+  }
+
+  DL.showMultiNodeInspector = function (nodeIds) {
+    DL.showInspectorContainer(`📦 複数選択 (${nodeIds.length}件)`);
+    inspectorBody.innerHTML = `
+      <div class="info-group">
+        <span class="info-label">一括カラー変更</span>
+        <div class="color-palette" id="multi-color-palette"></div>
+        <button class="btn" id="btn-multi-color-reset" style="align-self:flex-start; margin-top:4px; font-size:0.74rem;">⚪ 標準色に戻す</button>
+      </div>
+      <div style="border-top:1px solid var(--border); padding-top:10px; display:flex; gap:8px;">
+        <button class="btn" id="btn-multi-delete" style="color:#dc2626; border-color:#fecaca; flex:1; justify-content:center;">🗑 選択要素を一括削除</button>
+      </div>
+    `;
+
+    const palette = inspectorBody.querySelector("#multi-color-palette");
+    DL.PRESET_COLORS.forEach(c => {
+      const btn = document.createElement("button");
+      btn.className = "color-chip-btn";
+      btn.title = c.name;
+      btn.style.background = c.bg;
+      btn.style.borderColor = c.border;
+      btn.addEventListener("click", () => {
+        DL.pushHistory();
+        nodeIds.forEach(id => applyCustomColorToId(id, { background: c.bg, border: c.border, text: c.text }));
+        DL.showToast(`${nodeIds.length}件の色を変更しました`);
+      });
+      palette.appendChild(btn);
+    });
+
+    inspectorBody.querySelector("#btn-multi-color-reset").addEventListener("click", () => {
+      DL.pushHistory();
+      nodeIds.forEach(id => applyCustomColorToId(id, null));
+      DL.showToast(`${nodeIds.length}件の色を標準に戻しました`);
+    });
+
+    inspectorBody.querySelector("#btn-multi-delete").addEventListener("click", () => DL.deleteSelectedElements());
+  };
+
+  DL.showNodeInspector = function (nodeId) {
+    const node = DL.docData.nodes.find(n => n.id === nodeId);
+    const entity = DL.docData.entities.find(e => e.id === nodeId);
+    const ann = DL.docData.annotations.find(a => a.id === nodeId);
+    if (!node && !entity && !ann) return DL.hideInspector();
+
+    floatingInspector.classList.add("visible");
+    inspectorBody.innerHTML = "";
+
+    const layerOpts = [...DL.docData.layers].sort((a, b) => (a.order || 0) - (b.order || 0))
+      .map(l => `<option value="${DL.escapeHtml(l.id)}">${DL.escapeHtml(l.name)}</option>`).join("");
+
+    if (node && node.kind === "property") {
+      inspectorTitle.textContent = "🏷️ プロパティ編集";
+      inspectorBody.innerHTML = `
+        <div class="info-group"><span class="info-label">所属クラス (Container)</span><input class="insp-input" id="insp-container"></div>
+        <div class="info-group"><span class="info-label">フィールド名</span><input class="insp-input" id="insp-name"></div>
+        <div class="info-group"><span class="info-label">型名</span><input class="insp-input" id="insp-proptype"></div>
+        <div class="info-group"><span class="info-label">可視性</span>
+          <select class="insp-select" id="insp-vis">
+            <option value="private">private (-)</option>
+            <option value="public">public (+)</option>
+            <option value="protected">protected (#)</option>
+            <option value="internal">internal (~)</option>
+          </select>
+        </div>
+        <div class="info-group"><span class="info-label">レイヤー</span><select class="insp-select" id="insp-layer">${layerOpts}</select></div>
+        <div class="info-group"><span class="info-label">詳細メモ (グラフ非表示)</span><textarea class="insp-textarea" id="insp-desc" rows="2" placeholder="設計補足メモ..."></textarea></div>
+        <button class="btn btn-primary" id="btn-save-prop-insp" style="align-self:flex-start;">変更を反映</button>
+      `;
+      inspectorBody.querySelector("#insp-container").value = node.container || "";
+      inspectorBody.querySelector("#insp-name").value = node.name || "";
+      inspectorBody.querySelector("#insp-proptype").value = node.propertyType || "";
+      inspectorBody.querySelector("#insp-vis").value = node.visibility || "private";
+      inspectorBody.querySelector("#insp-layer").value = node.layer || "";
+      inspectorBody.querySelector("#insp-desc").value = node.description || "";
+
+      inspectorBody.querySelector("#btn-save-prop-insp").addEventListener("click", () => {
+        const newName = inspectorBody.querySelector("#insp-name").value.trim();
+        if (!newName) return alert("フィールド名を入力してください");
+        DL.pushHistory();
+        node.container = inspectorBody.querySelector("#insp-container").value.trim();
+        node.name = newName;
+        node.propertyType = inspectorBody.querySelector("#insp-proptype").value.trim();
+        node.visibility = inspectorBody.querySelector("#insp-vis").value;
+        node.layer = inspectorBody.querySelector("#insp-layer").value;
+        node.description = inspectorBody.querySelector("#insp-desc").value.trim();
+
+        const cfg = DL.createVisNodeConfig(node, null);
+        DL.visNodes.update({ id: node.id, label: cfg.label, color: cfg.color, font: cfg.font, hidden: cfg.hidden });
+        DL.renderLayerDrawer();
+        DL.showToast("プロパティを更新しました");
+      });
+      inspectorBody.appendChild(renderColorPaletteUI(node, "レイヤー色"));
+    } else if (node) {
+      inspectorTitle.textContent = "📘 メソッド編集";
+      inspectorBody.innerHTML = `
+        <div class="info-group"><span class="info-label">所属クラス (Container)</span><input class="insp-input" id="insp-container"></div>
+        <div class="info-group"><span class="info-label">メソッド名</span><input class="insp-input" id="insp-name"></div>
+        <div class="info-group"><span class="info-label">引数 (Parameters)</span><input class="insp-input" id="insp-params" placeholder="例: userId: string, status: int"></div>
+        <div class="info-group"><span class="info-label">レイヤー</span><select class="insp-select" id="insp-layer">${layerOpts}</select></div>
+        <div class="info-group"><span class="info-label">詳細メモ (グラフ非表示)</span><textarea class="insp-textarea" id="insp-desc" rows="2" placeholder="設計補足メモ..."></textarea></div>
+        <button class="btn btn-primary" id="btn-save-method-insp" style="align-self:flex-start;">変更を反映</button>
+      `;
+      inspectorBody.querySelector("#insp-container").value = node.container || "";
+      inspectorBody.querySelector("#insp-name").value = node.name || "";
+      inspectorBody.querySelector("#insp-params").value = DL.formatParameters(node.parameters);
+      inspectorBody.querySelector("#insp-layer").value = node.layer || "";
+      inspectorBody.querySelector("#insp-desc").value = node.description || "";
+
+      inspectorBody.querySelector("#btn-save-method-insp").addEventListener("click", () => {
+        const newName = inspectorBody.querySelector("#insp-name").value.trim();
+        if (!newName) return alert("メソッド名を入力してください");
+        DL.pushHistory();
+        node.container = inspectorBody.querySelector("#insp-container").value.trim();
+        node.name = newName;
+        const params = DL.parseParametersInput(inspectorBody.querySelector("#insp-params").value);
+        if (params.length > 0) node.parameters = params; else delete node.parameters;
+        node.layer = inspectorBody.querySelector("#insp-layer").value;
+        node.description = inspectorBody.querySelector("#insp-desc").value.trim();
+
+        const cfg = DL.createVisNodeConfig(node, null);
+        DL.visNodes.update({ id: node.id, label: cfg.label, color: cfg.color, font: cfg.font, hidden: cfg.hidden });
+        DL.renderLayerDrawer();
+        DL.showToast("メソッドを更新しました");
+      });
+      inspectorBody.appendChild(renderColorPaletteUI(node, "レイヤー色"));
+    } else if (entity) {
+      inspectorTitle.textContent = "📊 テーブル編集";
+      inspectorBody.innerHTML = `
+        <div class="info-group"><span class="info-label">物理テーブル名</span><input class="insp-input" id="insp-tbl-name"></div>
+        <div class="info-group"><span class="info-label">論理名</span><input class="insp-input" id="insp-tbl-logical"></div>
+        <div class="info-group"><span class="info-label">カラム一覧 (1行1カラム)</span><textarea class="insp-textarea" id="insp-tbl-cols" rows="4"></textarea></div>
+        <div class="info-group"><span class="info-label">詳細メモ (グラフ非表示)</span><textarea class="insp-textarea" id="insp-tbl-desc" rows="2" placeholder="設計補足メモ..."></textarea></div>
+        <button class="btn btn-primary" id="btn-save-tbl-insp" style="align-self:flex-start;">変更を反映</button>
+      `;
+      inspectorBody.querySelector("#insp-tbl-name").value = entity.name || "";
+      inspectorBody.querySelector("#insp-tbl-logical").value = entity.logicalName || "";
+      inspectorBody.querySelector("#insp-tbl-cols").value = (entity.columns || []).map(c => c.name).join("\n");
+      inspectorBody.querySelector("#insp-tbl-desc").value = entity.description || "";
+
+      inspectorBody.querySelector("#btn-save-tbl-insp").addEventListener("click", () => {
+        const newName = inspectorBody.querySelector("#insp-tbl-name").value.trim();
+        if (!newName) return alert("テーブル名を入力してください");
+        DL.pushHistory();
+
+        entity.name = newName;
+        entity.logicalName = inspectorBody.querySelector("#insp-tbl-logical").value.trim();
+        entity.description = inspectorBody.querySelector("#insp-tbl-desc").value.trim();
+
+        const newColNames = inspectorBody.querySelector("#insp-tbl-cols").value.split("\n").map(s => s.trim()).filter(Boolean);
+        entity.columns = newColNames.map(c => ({ id: c, name: c, logicalName: c }));
+
+        const validColSet = new Set(newColNames);
+        DL.docData.crudEdges.forEach(ce => {
+          if (ce.entityId === entity.id) {
+            ce.actions.forEach(act => {
+              if (Array.isArray(act.columns)) act.columns = act.columns.filter(col => validColSet.has(col));
+            });
+          }
+        });
+
+        const cfg = DL.createVisEntityConfig(entity, null);
+        DL.visNodes.update({ id: entity.id, label: cfg.label });
+        DL.showToast("テーブルを更新しました");
+      });
+      inspectorBody.appendChild(renderColorPaletteUI(entity, "既定色"));
+    } else if (ann) {
+      const titles = { note: "📝 メモ編集", callout: "💬 吹き出し編集", branch: "◇ 分岐記号編集" };
+      inspectorTitle.textContent = titles[ann.kind] || "付属アイテム";
+      const targetOpts = [
+        `<option value="">(なし - 単独配置)</option>`,
+        ...DL.docData.nodes.map(n => `<option value="${DL.escapeHtml(n.id)}" ${ann.attachedTo === n.id ? "selected" : ""}>[${n.kind === "property" ? "Prop" : "Method"}] ${DL.escapeHtml(n.container ? n.container + "." : "")}${DL.escapeHtml(n.name)}</option>`),
+        ...DL.docData.entities.map(e => `<option value="${DL.escapeHtml(e.id)}" ${ann.attachedTo === e.id ? "selected" : ""}>[Table] ${DL.escapeHtml(e.name)}</option>`)
+      ].join("");
+
+      inspectorBody.innerHTML = `
+        <div class="info-group"><span class="info-label">${ann.kind === "branch" ? "分岐条件式" : "テキスト"}</span><textarea class="insp-textarea" id="insp-ann-text" rows="3"></textarea></div>
+        ${ann.kind === "callout" ? `<div class="info-group"><span class="info-label">紐付け先ノード</span><select class="insp-select" id="insp-ann-target">${targetOpts}</select></div>` : ""}
+        <button class="btn btn-primary" id="btn-save-ann-insp" style="align-self:flex-start;">変更を反映</button>
+      `;
+      inspectorBody.querySelector("#insp-ann-text").value = ann.text || "";
+
+      inspectorBody.querySelector("#btn-save-ann-insp").addEventListener("click", () => {
+        const text = inspectorBody.querySelector("#insp-ann-text").value.trim();
+        if (!text) return alert("内容を入力してください");
+        DL.pushHistory();
+        ann.text = text;
+        if (ann.kind === "callout") {
+          const newTarget = inspectorBody.querySelector("#insp-ann-target").value;
+          const linkId = `callout_link_${ann.id}`;
+          if (newTarget) {
+            ann.attachedTo = newTarget;
+            if (DL.visEdges.get(linkId)) DL.visEdges.update({ id: linkId, to: newTarget });
+            else DL.visEdges.add(DL.createCalloutLinkEdgeConfig(ann));
+          } else {
+            delete ann.attachedTo;
+            if (DL.visEdges.get(linkId)) DL.visEdges.remove(linkId);
+          }
+        }
+        const cfg = DL.createVisAnnotationConfig(ann, null);
+        DL.visNodes.update({ id: ann.id, label: cfg.label });
+        DL.showToast("付属アイテムを更新しました");
+      });
+      inspectorBody.appendChild(renderColorPaletteUI(ann, "標準色"));
+    }
+  };
+
+  DL.showEdgeInspector = function (edgeId) {
+    const callEdge = DL.docData.callEdges.find(c => c.id === edgeId);
+    const crudEdge = DL.docData.crudEdges.find(c => c.id === edgeId);
+    if (!callEdge && !crudEdge) return DL.hideInspector();
+
+    floatingInspector.classList.add("visible");
+    inspectorBody.innerHTML = "";
+
+    if (callEdge) {
+      inspectorTitle.textContent = "🔗 呼び出しエッジ";
+      inspectorBody.innerHTML = `
+        <div class="info-group"><span class="info-label">分岐記号</span>
+          <select class="insp-select" id="insp-edge-branch">
+            <option value="none" ${(!callEdge.branchType || callEdge.branchType === "none") ? "selected" : ""}>なし (通常呼び出し)</option>
+            <option value="if" ${callEdge.branchType === "if" ? "selected" : ""}>◇ [if] 条件分岐</option>
+            <option value="else" ${callEdge.branchType === "else" ? "selected" : ""}>◇ [else] 代替分岐</option>
+            <option value="switch" ${callEdge.branchType === "switch" ? "selected" : ""}>◇ [switch] 多岐分岐</option>
+            <option value="loop" ${callEdge.branchType === "loop" ? "selected" : ""}>↻ [loop] 繰り返し</option>
+          </select>
+        </div>
+        <div class="info-group"><span class="info-label">条件ラベル / 注記</span><input class="insp-input" id="insp-edge-cond" placeholder="例: user != null"></div>
+        <div class="info-group"><span class="info-label">渡す引数 (Arguments)</span><input class="insp-input" id="insp-edge-args" placeholder="例: req.userId, true"></div>
+        <button class="btn btn-primary" id="btn-save-call-edge" style="align-self:flex-start;">エッジ設定を反映</button>
+      `;
+      inspectorBody.querySelector("#insp-edge-cond").value = callEdge.condition || callEdge.label || "";
+      inspectorBody.querySelector("#insp-edge-args").value = callEdge.arguments || "";
+
+      inspectorBody.querySelector("#btn-save-call-edge").addEventListener("click", () => {
+        DL.pushHistory();
+        const branch = inspectorBody.querySelector("#insp-edge-branch").value;
+        const cond = inspectorBody.querySelector("#insp-edge-cond").value.trim();
+        const args = inspectorBody.querySelector("#insp-edge-args").value.trim();
+
+        if (branch && branch !== "none") callEdge.branchType = branch; else delete callEdge.branchType;
+        if (cond) { callEdge.condition = cond; callEdge.label = cond; } else { delete callEdge.condition; delete callEdge.label; }
+        if (args) callEdge.arguments = args; else delete callEdge.arguments;
+
+        DL.visEdges.update(DL.createVisCallEdgeConfig(callEdge));
+        DL.showToast("呼び出しエッジを更新しました");
+      });
+    } else if (crudEdge) {
+      const isProp = crudEdge.targetType === "property" || DL.docData.nodes.some(n => n.id === crudEdge.entityId && n.kind === "property");
+      inspectorTitle.textContent = isProp ? "🏷️ プロパティアクセス" : "📊 CRUDエッジ";
+
+      const summaryHtml = isProp
+        ? `<div class="info-value" style="color:#7c3aed; font-weight:700;">${crudEdge.actions.map(a => a.type === "READ" ? "参照 (Read)" : "更新 (Write)").join(", ")}</div>`
+        : crudEdge.actions.map(act => `
+            <div class="action-card">
+              <div style="font-weight:700; color:#ea580c;">${DL.escapeHtml(act.type)}</div>
+              <div>${(act.columns || []).map(c => `<span class="column-tag">${DL.escapeHtml(c)}</span>`).join(" ")}</div>
+              ${act.condition ? `<div style="font-family:monospace; font-size:0.74rem; margin-top:4px; color:#475569;">WHERE: ${DL.escapeHtml(act.condition)}</div>` : ""}
+            </div>`).join("");
+
+      inspectorBody.innerHTML = `
+        <div class="info-group"><span class="info-label">操作内容</span><div>${summaryHtml}</div></div>
+        <button class="btn" id="btn-reopen-crud-modal" style="align-self:flex-start;">⚙ 操作・カラム・条件を編集...</button>
+        <div class="info-group" style="border-top:1px solid var(--border); padding-top:10px;">
+          <span class="info-label">分岐記号</span>
+          <select class="insp-select" id="insp-crud-branch">
+            <option value="none" ${(!crudEdge.branchType || crudEdge.branchType === "none") ? "selected" : ""}>なし (通常実行)</option>
+            <option value="if" ${crudEdge.branchType === "if" ? "selected" : ""}>◇ [if] 条件分岐</option>
+            <option value="else" ${crudEdge.branchType === "else" ? "selected" : ""}>◇ [else] 代替分岐</option>
+            <option value="switch" ${crudEdge.branchType === "switch" ? "selected" : ""}>◇ [switch] 多岐分岐</option>
+            <option value="loop" ${crudEdge.branchType === "loop" ? "selected" : ""}>↻ [loop] 繰り返し</option>
+          </select>
+        </div>
+        <div class="info-group"><span class="info-label">追加条件ラベル</span><input class="insp-input" id="insp-crud-label"></div>
+        <button class="btn btn-primary" id="btn-save-crud-branch" style="align-self:flex-start;">分岐・ラベル反映</button>
+      `;
+
+      inspectorBody.querySelector("#insp-crud-label").value = crudEdge.label || "";
+      inspectorBody.querySelector("#btn-reopen-crud-modal").addEventListener("click", () => DL.openCrudEditorById(crudEdge.id));
+      inspectorBody.querySelector("#btn-save-crud-branch").addEventListener("click", () => {
+        DL.pushHistory();
+        const branch = inspectorBody.querySelector("#insp-crud-branch").value;
+        const label = inspectorBody.querySelector("#insp-crud-label").value.trim();
+        if (branch && branch !== "none") crudEdge.branchType = branch; else delete crudEdge.branchType;
+        if (label) crudEdge.label = label; else delete crudEdge.label;
+        DL.visEdges.update(DL.createVisCrudEdgeConfig(crudEdge));
+        DL.showToast("エッジを更新しました");
+      });
+    }
+  };
+})(window.DrawLeaf = window.DrawLeaf || {});

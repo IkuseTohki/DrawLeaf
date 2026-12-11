@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DrawLeaf - コールグラフ & CRUD モデリングツール</title>
+  <link rel="stylesheet" href="./css/style.css">
+  <script src="./js/polyfills.js"></script>
+  <!-- オフライン制約：ローカル同梱の単一JSファイルのみ使用 -->
+  <script src="./js/vis-network.min.js"></script>
+  <script defer src="./js/state.js"></script>
+  <script defer src="./js/vis-factory.js"></script>
+  <script defer src="./js/layers.js"></script>
+  <script defer src="./js/editors.js"></script>
+  <script defer src="./js/inspector.js"></script>
+  <script defer src="./js/matrix-export.js"></script>
+  <script defer src="./js/search.js"></script>
+  <script defer src="./js/main.js"></script>
+</head>
+<body>
+
+  <!-- ヘッダー -->
+  <header>
+    <div class="header-left">
+      <div class="brand">🍃 DrawLeaf</div>
+      <button class="project-btn" id="btn-project-settings" title="プロジェクト設定・レイヤー管理">
+        <span class="dirty-dot" id="dirty-dot"></span>
+        <span id="header-project-name">DrawLeafDemo</span>
+        <span style="font-size: 0.7rem; color: #64748b;">▾</span>
+      </button>
+    </div>
+
+    <div class="header-center">
+      <div class="view-switcher">
+        <button class="view-btn active" id="btn-view-graph">🌐 グラフ</button>
+        <button class="view-btn" id="btn-view-matrix">📊 マトリクス</button>
+      </div>
+
+      <div class="search-container">
+        <span class="search-icon">🔍</span>
+        <input type="text" id="search-input" placeholder="検索 (Ctrl+F)" autocomplete="off">
+        <button class="search-opt-btn" id="btn-opt-case" title="大文字・小文字区別 (Alt+C)">Aa</button>
+        <button class="search-opt-btn" id="btn-opt-regex" title="正規表現 / ワイルドカード (Alt+R)">.*</button>
+        <span id="search-count" class="search-count" style="display: none;">0/0</span>
+        <button id="search-clear-btn" class="search-clear">✕</button>
+      </div>
+    </div>
+
+    <div class="header-right">
+      <button class="btn" id="btn-toggle-layer-drawer" title="レイヤー表示/非表示">🎨 レイヤー</button>
+      <button class="btn" id="btn-auto-layout" title="自動階層整列">📐 整列</button>
+      <button class="btn" id="btn-undo" title="元に戻す (Ctrl+Z)" disabled>↶</button>
+      <button class="btn" id="btn-redo" title="やり直す (Ctrl+Y)" disabled>↷</button>
+      <button class="btn" id="btn-load-trigger">📂 読込</button>
+      <input type="file" id="file-input" accept=".json" style="display: none;">
+      <button class="btn btn-primary" id="btn-save-json">💾 保存</button>
+
+      <div class="dropdown-wrap">
+        <button class="btn" id="btn-export-menu">📤 出力 ▾</button>
+        <div class="dropdown-menu" id="export-dropdown"></div>
+      </div>
+
+      <div class="help-wrap">
+        <button class="help-btn" aria-label="ショートカット一覧">?</button>
+        <div class="help-popover">
+          <h4>⌨️ キーボードショートカット</h4>
+          <div class="shortcut-row"><span>メソッド追加</span><span class="kbd">M</span></div>
+          <div class="shortcut-row"><span>プロパティ追加</span><span class="kbd">P</span></div>
+          <div class="shortcut-row"><span>テーブル追加</span><span class="kbd">T</span></div>
+          <div class="shortcut-row"><span>メモ追加</span><span class="kbd">N</span></div>
+          <div class="shortcut-row"><span>接続モード切替</span><span class="kbd">E</span></div>
+          <div class="shortcut-row"><span>検索バーへ</span><span class="kbd">Ctrl + F</span></div>
+          <div class="shortcut-row"><span>JSON保存</span><span class="kbd">Ctrl + S</span></div>
+          <div class="shortcut-row"><span>元に戻す / やり直し</span><span class="kbd">Ctrl + Z / Y</span></div>
+          <div class="shortcut-row"><span>複数選択</span><span class="kbd">Ctrl + Click</span></div>
+          <div class="shortcut-row"><span>削除</span><span class="kbd">Delete</span></div>
+          <div class="shortcut-row"><span>解除 / 閉じる</span><span class="kbd">Esc</span></div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- メインエリア -->
+  <main>
+    <!-- グラフビュー -->
+    <div id="graph-view"></div>
+
+    <!-- 左スライドインドロワー: レイヤー表示フィルタ -->
+    <aside id="layer-drawer">
+      <div class="drawer-header">
+        <span>🎨 レイヤー表示フィルタ</span>
+        <button class="close-icon-btn" id="btn-close-layer-drawer">✕</button>
+      </div>
+      <div style="display: flex; gap: 6px;">
+        <button class="btn" id="btn-layers-show-all" style="flex:1; justify-content:center; font-size:0.72rem;">すべて表示</button>
+        <button class="btn" id="btn-layers-hide-all" style="flex:1; justify-content:center; font-size:0.72rem;">すべて隠す</button>
+      </div>
+      <div class="layer-filter-list" id="layer-filter-list"></div>
+      <button class="btn" id="btn-open-layer-settings-from-drawer" style="justify-content:center;">⚙ レイヤー定義を管理...</button>
+    </aside>
+
+    <!-- 右上フローティングインスペクター / 検索結果カード -->
+    <aside id="floating-inspector">
+      <div class="insp-top-bar">
+        <span class="insp-title" id="inspector-title">📝 プロパティ</span>
+        <button class="close-icon-btn" id="btn-close-inspector" title="閉じる">✕</button>
+      </div>
+      <div id="inspector-body" style="display: flex; flex-direction: column; gap: 10px;"></div>
+    </aside>
+
+    <!-- 下部フローティングドック -->
+    <div class="floating-dock" id="floating-dock">
+      <button class="dock-btn" id="btn-dock-method">＋ メソッド</button>
+      <button class="dock-btn" id="btn-dock-property">＋ プロパティ</button>
+      <button class="dock-btn" id="btn-dock-table">＋ テーブル</button>
+      <div class="dock-sep"></div>
+      <button class="dock-btn" id="btn-dock-note">📝 メモ</button>
+      <button class="dock-btn" id="btn-dock-callout">💬 吹き出し</button>
+      <button class="dock-btn" id="btn-dock-branch">◇ 分岐</button>
+      <div class="dock-sep"></div>
+      <button class="dock-btn" id="btn-edge-mode">🔗 接続</button>
+    </div>
+
+    <!-- 右下ズームコントロール -->
+    <div class="zoom-pill" id="zoom-pill">
+      <button class="zoom-btn" id="btn-zoom-in" title="拡大">＋</button>
+      <button class="zoom-btn" id="btn-zoom-fit" title="全体を表示">⊡</button>
+      <button class="zoom-btn" id="btn-zoom-out" title="縮小">－</button>
+    </div>
+
+    <!-- トースト -->
+    <div id="toast-msg"></div>
+
+    <!-- CRUDマトリクスビュー -->
+    <div id="matrix-view">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;">
+        <h2 style="font-size: 1.1rem; color: #0f172a;">📊 CRUDマトリクス表</h2>
+        <div style="display: flex; gap: 4px; background: #f1f5f9; padding: 3px; border-radius: 8px; border: 1px solid var(--border);">
+          <button class="view-btn active" id="btn-matrix-filter-all">すべて</button>
+          <button class="view-btn" id="btn-matrix-filter-tables">📊 テーブルのみ</button>
+          <button class="view-btn" id="btn-matrix-filter-props">🏷️ プロパティのみ</button>
+        </div>
+      </div>
+      <div class="matrix-card">
+        <table class="matrix-table" id="matrix-table-dom"></table>
+      </div>
+    </div>
+  </main>
+
+  <!-- 右クリックコンテキストメニュー -->
+  <div id="context-menu"></div>
+
+  <!-- モーダル: プロジェクト設定 -->
+  <div class="modal-backdrop" id="modal-project">
+    <div class="modal">
+      <h2>📁 プロジェクト設定</h2>
+      <div class="form-group">
+        <label>プロジェクト名（JSON / 出力ファイル名に使用）</label>
+        <input type="text" id="proj-name-input" placeholder="例: OrderSystem">
+      </div>
+      <div class="form-group">
+        <label>プロジェクト説明</label>
+        <textarea id="proj-desc-input" rows="2" placeholder="概要メモ..."></textarea>
+      </div>
+      <div style="display: flex; gap: 8px; padding-top: 4px; border-top: 1px solid var(--border);">
+        <button class="btn" id="btn-open-layer-settings-from-proj" style="flex:1; justify-content:center;">🎨 レイヤー定義管理...</button>
+        <button class="btn" id="btn-reset-canvas" style="color: #dc2626; border-color: #fecaca;">🔄 キャンバス初期化</button>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="btn-cancel-project">キャンセル</button>
+        <button class="btn btn-primary" id="btn-save-project">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル: レイヤー定義管理 -->
+  <div class="modal-backdrop" id="modal-layers">
+    <div class="modal wide">
+      <h2>🎨 レイヤー定義管理</h2>
+      <div id="layer-mgmt-list" style="display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto;"></div>
+
+      <div style="border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px;">
+        <div style="font-size: 0.78rem; font-weight: 700; color: var(--text-sub);">新規レイヤーの追加</div>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <input type="text" id="new-layer-name" placeholder="例: Domain / Infra" style="flex: 1; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.84rem;">
+          <select id="new-layer-preset" style="padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.84rem;"></select>
+          <button class="btn btn-primary" id="btn-add-layer">＋ 追加</button>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-primary" id="btn-close-layer-modal">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル: メソッド作成 -->
+  <div class="modal-backdrop" id="modal-method">
+    <div class="modal">
+      <h2>新規メソッドの追加</h2>
+      <div class="form-group">
+        <label>所属クラス / 構造体 (Container)</label>
+        <input type="text" id="method-container" placeholder="例: UserService" value="UserService">
+      </div>
+      <div class="form-group">
+        <label>メソッド名</label>
+        <input type="text" id="method-name" placeholder="例: UpdateStatus" value="UpdateStatus">
+      </div>
+      <div class="form-group">
+        <label>引数 (カンマ区切り、例: userId: string, status: int)</label>
+        <input type="text" id="method-params" placeholder="例: userId: string, active: boolean">
+      </div>
+      <div class="form-group">
+        <label>レイヤー</label>
+        <select id="method-layer"></select>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="btn-cancel-method">キャンセル</button>
+        <button class="btn btn-primary" id="btn-submit-method">作成して配置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル: プロパティ作成 -->
+  <div class="modal-backdrop" id="modal-property">
+    <div class="modal">
+      <h2>新規プロパティ (フィールド) の追加</h2>
+      <div class="form-group">
+        <label>所属クラス / 構造体 (Container)</label>
+        <input type="text" id="property-container" placeholder="例: UserService" value="UserService">
+      </div>
+      <div class="form-group">
+        <label>フィールド名</label>
+        <input type="text" id="property-name" placeholder="例: userId" value="userId">
+      </div>
+      <div class="form-group">
+        <label>型名 (Data Type)</label>
+        <input type="text" id="property-type" placeholder="例: string, int64" value="string">
+      </div>
+      <div class="form-group">
+        <label>可視性 (Visibility)</label>
+        <select id="property-visibility">
+          <option value="private">private (-)</option>
+          <option value="public">public (+)</option>
+          <option value="protected">protected (#)</option>
+          <option value="internal">internal (~)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>レイヤー</label>
+        <select id="property-layer"></select>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="btn-cancel-property">キャンセル</button>
+        <button class="btn btn-primary" id="btn-submit-property">作成して配置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル: テーブル作成 -->
+  <div class="modal-backdrop" id="modal-table">
+    <div class="modal">
+      <h2>新規テーブル (エンティティ) の追加</h2>
+      <div class="form-group">
+        <label>物理テーブル名</label>
+        <input type="text" id="table-name" placeholder="例: users" value="users">
+      </div>
+      <div class="form-group">
+        <label>論理テーブル名</label>
+        <input type="text" id="table-logical" placeholder="例: ユーザーマスタ" value="ユーザーマスタ">
+      </div>
+      <div class="form-group">
+        <label>カラム一覧 (1行に1カラム)</label>
+        <textarea id="table-columns" rows="5">user_id&#10;email&#10;status&#10;updated_at</textarea>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="btn-cancel-table">キャンセル</button>
+        <button class="btn btn-primary" id="btn-submit-table">作成して配置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル: 付属アイテム作成 -->
+  <div class="modal-backdrop" id="modal-annotation">
+    <div class="modal">
+      <h2 id="annotation-modal-title">付属アイテムの追加</h2>
+      <input type="hidden" id="annotation-kind" value="note">
+      <div class="form-group" id="annotation-target-group" style="display: none;">
+        <label>紐付け先ノード (吹き出しの接続先)</label>
+        <select id="annotation-target"><option value="">(なし - 単独配置)</option></select>
+      </div>
+      <div class="form-group">
+        <label id="annotation-text-label">テキスト</label>
+        <textarea id="annotation-text" rows="3" placeholder="内容を入力してください..."></textarea>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="btn-cancel-annotation">キャンセル</button>
+        <button class="btn btn-primary" id="btn-submit-annotation">作成して配置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル: CRUD接続設定 (新規 & 再編集共通) -->
+  <div class="modal-backdrop" id="modal-crud">
+    <div class="modal">
+      <h2 id="crud-modal-title">CRUD関連付けの設定</h2>
+      <div style="font-size: 0.84rem; color: #475569;">
+        <span id="crud-modal-method" style="font-weight: 700;">-</span> ➔ <span id="crud-modal-table" style="font-weight: 700; color: #ea580c;">-</span>
+      </div>
+      <div class="form-group">
+        <label>実行する操作種別 (複数選択可)</label>
+        <div style="display: flex; gap: 12px; margin-top: 2px;">
+          <label style="font-weight: normal;"><input type="checkbox" id="crud-op-c"> CREATE</label>
+          <label style="font-weight: normal;"><input type="checkbox" id="crud-op-r" checked> READ</label>
+          <label style="font-weight: normal;"><input type="checkbox" id="crud-op-u" checked> UPDATE</label>
+          <label style="font-weight: normal;"><input type="checkbox" id="crud-op-d"> DELETE</label>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>操作対象のカラム選択</label>
+        <div class="checkbox-grid" id="crud-columns-list"></div>
+      </div>
+      <div class="form-group">
+        <label>抽出条件・ビジネス注記 (WHERE句相当)</label>
+        <input type="text" id="crud-condition" placeholder="例: user_id = ? AND status = 'ACTIVE'">
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="btn-cancel-crud">キャンセル</button>
+        <button class="btn btn-primary" id="btn-submit-crud">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル: プロパティアクセス設定 (新規 & 再編集共通) -->
+  <div class="modal-backdrop" id="modal-prop-crud">
+    <div class="modal">
+      <h2 id="prop-crud-modal-title">プロパティアクセスの設定</h2>
+      <div style="font-size: 0.84rem; color: #475569;">
+        <span id="prop-crud-modal-method" style="font-weight: 700;">-</span> ➔ <span id="prop-crud-modal-property" style="font-weight: 700; color: #7c3aed;">-</span>
+      </div>
+      <div class="form-group">
+        <label>実行する操作種別 (複数選択可)</label>
+        <div style="display: flex; gap: 16px; background: #f8fafc; padding: 12px; border-radius: 6px; border: 1px solid var(--border);">
+          <label style="font-weight: 600; color: #1e40af; cursor: pointer;"><input type="checkbox" id="prop-op-r" checked> 参照 (Read / Get)</label>
+          <label style="font-weight: 600; color: #9a3412; cursor: pointer;"><input type="checkbox" id="prop-op-u"> 更新 (Write / Set)</label>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="btn-cancel-prop-crud">キャンセル</button>
+        <button class="btn btn-primary" id="btn-submit-prop-crud">保存</button>
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>
