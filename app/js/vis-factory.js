@@ -21,7 +21,7 @@
         dragNodes: true,
         zoomView: true,
         dragView: true,
-        multiselect: true
+        multiselect: true,
       },
       manipulation: {
         enabled: false,
@@ -31,21 +31,33 @@
           } else {
             callback(null);
           }
-        }
+        },
       },
       edges: {
         font: { size: 11, align: "middle", background: "#ffffff" },
-        smooth: { type: "cubicBezier", forceDirection: "none" }
-      }
-    }
+        smooth: { type: "cubicBezier", forceDirection: "none" },
+      },
+    },
   );
 
-  const CARD_SHADOW = { enabled: true, color: "rgba(15, 23, 42, 0.08)", size: 8, x: 0, y: 3 };
+  const CARD_SHADOW = {
+    enabled: true,
+    color: "rgba(15, 23, 42, 0.08)",
+    size: 8,
+    x: 0,
+    y: 3,
+  };
 
   DL.getNodeBaseColor = function (node) {
     if (node.color) return node.color;
-    const layer = DL.docData.layers.find(l => l.id === node.layer);
-    return layer?.color || { background: "#ffffff", border: "#64748b", text: "#0f172a" };
+    const layer = DL.docData.layers.find((l) => l.id === node.layer);
+    return (
+      layer?.color || {
+        background: "#ffffff",
+        border: "#64748b",
+        text: "#0f172a",
+      }
+    );
   };
 
   DL.getEntityBaseColor = function (entity) {
@@ -53,27 +65,47 @@
   };
 
   DL.getAnnotationBaseColor = function (ann) {
-    return ann.color || DL.DEFAULT_ANNOTATION_COLORS[ann.kind] || DL.DEFAULT_ANNOTATION_COLORS.note;
+    return (
+      ann.color ||
+      DL.DEFAULT_ANNOTATION_COLORS[ann.kind] ||
+      DL.DEFAULT_ANNOTATION_COLORS.note
+    );
   };
 
   DL.parseParametersInput = function (rawStr) {
     if (!rawStr || !rawStr.trim()) return [];
-    return rawStr.split(",").map(p => p.trim()).filter(Boolean).map(part => {
-      const idx = part.indexOf(":");
-      if (idx !== -1) {
-        return { name: part.slice(0, idx).trim(), type: part.slice(idx + 1).trim() };
-      }
-      return { name: part };
-    });
+    return rawStr
+      .split(",")
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .map((part) => {
+        const idx = part.indexOf(":");
+        if (idx !== -1) {
+          return {
+            name: part.slice(0, idx).trim(),
+            type: part.slice(idx + 1).trim(),
+          };
+        }
+        return { name: part };
+      });
   };
 
   DL.formatParameters = function (params) {
     if (!Array.isArray(params) || params.length === 0) return "";
-    return params.map(p => p.type ? `${p.name}: ${p.type}` : p.name).join(", ");
+    return params
+      .map((p) => (p.type ? `${p.name}: ${p.type}` : p.name))
+      .join(", ");
   };
 
   DL.getBranchPrefix = function (branchType) {
-    return { if: "◇ [if]", else: "◇ [else]", switch: "◇ [switch]", loop: "↻ [loop]" }[branchType] || "";
+    return (
+      {
+        if: "◇ [if]",
+        else: "◇ [else]",
+        switch: "◇ [switch]",
+        loop: "↻ [loop]",
+      }[branchType] || ""
+    );
   };
 
   DL.createVisNodeConfig = function (node, pos) {
@@ -81,7 +113,10 @@
     const isHidden = DL.hiddenLayerIds.has(node.layer);
 
     if (node.kind === "property") {
-      const sym = { private: "-", public: "+", protected: "#", internal: "~" }[node.visibility] || "";
+      const sym =
+        { private: "-", public: "+", protected: "#", internal: "~" }[
+          node.visibility
+        ] || "";
       const visPrefix = sym ? `${sym} ` : "";
       const typeSuffix = node.propertyType ? `: ${node.propertyType}` : "";
       return {
@@ -96,7 +131,7 @@
         borderWidth: 1.5,
         shapeProperties: { borderDashes: [4, 4], borderRadius: 10 },
         color: { background: c.background, border: c.border },
-        font: { color: c.text || "#0f172a", italics: true, bold: false }
+        font: { color: c.text || "#0f172a", italics: true, bold: false },
       };
     }
 
@@ -113,7 +148,7 @@
       borderWidth: 1.5,
       shapeProperties: { borderDashes: false, borderRadius: 10 },
       color: { background: c.background, border: c.border },
-      font: { color: c.text || "#0f172a", italics: false, bold: true }
+      font: { color: c.text || "#0f172a", italics: false, bold: true },
     };
   };
 
@@ -130,7 +165,7 @@
       borderWidth: 1.5,
       shapeProperties: { borderRadius: 10 },
       color: { background: c.background, border: c.border },
-      font: { color: c.text || "#9a3412", bold: true }
+      font: { color: c.text || "#9a3412", bold: true },
     };
   };
 
@@ -147,7 +182,7 @@
         shadow: CARD_SHADOW,
         borderWidth: 1.5,
         color: { background: c.background, border: c.border },
-        font: { color: c.text || "#78350f", bold: true }
+        font: { color: c.text || "#78350f", bold: true },
       };
     }
     if (ann.kind === "callout") {
@@ -162,7 +197,7 @@
         borderWidth: 1.5,
         shapeProperties: { borderRadius: 14 },
         color: { background: c.background, border: c.border },
-        font: { color: c.text || "#0c4a6e", align: "left" }
+        font: { color: c.text || "#0c4a6e", align: "left" },
       };
     }
     return {
@@ -176,7 +211,7 @@
       borderWidth: 1,
       shapeProperties: { borderRadius: 8 },
       color: { background: c.background, border: c.border },
-      font: { color: c.text || "#713f12", align: "left" }
+      font: { color: c.text || "#713f12", align: "left" },
     };
   };
 
@@ -189,7 +224,7 @@
       dashes: [2, 4],
       color: { color: "#0284c9" },
       width: 1.5,
-      smooth: { type: "continuous" }
+      smooth: { type: "continuous" },
     };
   };
 
@@ -199,7 +234,8 @@
     const condText = edge.condition || edge.label || "";
     const argsText = edge.arguments ? `(${edge.arguments})` : "";
     const parts = [];
-    if (prefix || condText) parts.push([prefix, condText].filter(Boolean).join(" "));
+    if (prefix || condText)
+      parts.push([prefix, condText].filter(Boolean).join(" "));
     if (argsText) parts.push(argsText);
 
     return {
@@ -208,20 +244,28 @@
       to: edge.toNodeId,
       label: parts.join("\n") || undefined,
       arrows: hasBranch
-        ? { from: { enabled: true, type: "diamond", scaleFactor: 0.9 }, to: { enabled: true, type: "arrow" } }
+        ? {
+            from: { enabled: true, type: "diamond", scaleFactor: 0.9 },
+            to: { enabled: true, type: "arrow" },
+          }
         : "to",
       color: { color: hasBranch ? "#d97706" : "#64748b" },
       dashes: false,
-      width: hasBranch ? 2 : 1.5
+      width: hasBranch ? 2 : 1.5,
     };
   };
 
   DL.createVisCrudEdgeConfig = function (edge) {
-    const isProp = edge.targetType === "property" || DL.docData.nodes.some(n => n.id === edge.entityId && n.kind === "property");
-    const ops = new Set((edge.actions || []).map(a => a.type));
+    const isProp =
+      edge.targetType === "property" ||
+      DL.docData.nodes.some(
+        (n) => n.id === edge.entityId && n.kind === "property",
+      );
+    const ops = new Set((edge.actions || []).map((a) => a.type));
     const hasBranch = edge.branchType && edge.branchType !== "none";
     const prefix = DL.getBranchPrefix(edge.branchType);
-    const actionCond = (edge.actions || []).map(a => a.condition).filter(Boolean)[0] || "";
+    const actionCond =
+      (edge.actions || []).map((a) => a.condition).filter(Boolean)[0] || "";
     const extraLabel = edge.label || actionCond;
 
     let badge = "";
@@ -230,7 +274,9 @@
       if (ops.has("READ") && ops.has("UPDATE")) badge = "[R, W]";
       else if (ops.has("UPDATE")) badge = "[Write]";
     } else {
-      badge = `[${Array.from(ops).map(o => o[0]).join(",")}]`;
+      badge = `[${Array.from(ops)
+        .map((o) => o[0])
+        .join(",")}]`;
     }
 
     const condLine = [prefix, extraLabel].filter(Boolean).join(" ");
@@ -239,12 +285,15 @@
       from: edge.nodeId,
       to: edge.entityId,
       arrows: hasBranch
-        ? { from: { enabled: true, type: "diamond", scaleFactor: 0.9 }, to: { enabled: true, type: "arrow" } }
+        ? {
+            from: { enabled: true, type: "diamond", scaleFactor: 0.9 },
+            to: { enabled: true, type: "arrow" },
+          }
         : "to",
       label: condLine ? `${badge}\n${condLine}` : badge,
       color: { color: isProp ? "#8b5cf6" : "#ea580c" },
       dashes: isProp ? [6, 4] : true,
-      width: 2
+      width: 2,
     };
   };
-})(window.DrawLeaf = window.DrawLeaf || {});
+})((window.DrawLeaf = window.DrawLeaf || {}));
