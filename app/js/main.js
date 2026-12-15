@@ -91,6 +91,14 @@
     DL.scheduleAutosave();
   });
 
+  const btnFocusMode = document.getElementById("btn-focus-mode");
+  if (btnFocusMode) {
+    btnFocusMode.addEventListener("click", () => {
+      if (DL.currentSearchQuery) return;
+      DL.toggleFocusMode();
+    });
+  }
+
   window.addEventListener("beforeunload", () => {
     if (DL.isDirty) {
       DL.saveDraftToLocalStorage();
@@ -104,6 +112,13 @@
       DL.isFocusingSearchResult()
     ) {
       return;
+    }
+    if (
+      DL.focusModeActive &&
+      params.nodes.length === 1 &&
+      typeof DL.refreshFocusModeSelection === "function"
+    ) {
+      DL.refreshFocusModeSelection();
     }
     if (params.nodes.length > 1) DL.showMultiNodeInspector(params.nodes);
     else if (params.nodes.length === 1) DL.showNodeInspector(params.nodes[0]);
@@ -120,6 +135,13 @@
   });
 
   DL.network.on("deselectNode", (params) => {
+    if (
+      DL.focusModeActive &&
+      params.nodes.length === 0 &&
+      typeof DL.setFocusMode === "function"
+    ) {
+      DL.setFocusMode(false);
+    }
     if (params.nodes.length > 1) DL.showMultiNodeInspector(params.nodes);
     else if (params.nodes.length === 1) DL.showNodeInspector(params.nodes[0]);
     else if (DL.currentSearchQuery) DL.renderSearchResultsCard();
@@ -278,6 +300,11 @@
 
     if (DL.currentSearchQuery && typeof DL.performSearch === "function") {
       DL.performSearch(DL.currentSearchQuery);
+    } else if (
+      DL.focusModeActive &&
+      typeof DL.updateGraphHighlighting === "function"
+    ) {
+      DL.updateGraphHighlighting();
     }
     if (DL.currentViewMode === "matrix") DL.renderMatrixTable();
     if (fitView) setTimeout(() => DL.network.fit({ animation: true }), 80);
@@ -298,6 +325,16 @@
       DL.network.selectNodes([hitNodeId]);
       DL.showNodeInspector(hitNodeId);
       addCtxItem("🔗 ここから接続", () => DL.toggleEdgeMode(true));
+      if (!DL.currentSearchQuery && typeof DL.setFocusMode === "function") {
+        const isCurrentFocus =
+          DL.focusModeActive && DL.focusCenterNodeId === hitNodeId;
+        addCtxItem(
+          isCurrentFocus
+            ? "🎯 フォーカスモード解除"
+            : "🎯 このノードにフォーカス",
+          () => DL.setFocusMode(!isCurrentFocus, hitNodeId),
+        );
+      }
       addCtxItem("📋 ノードを複製", () => duplicateNode(hitNodeId));
       addCtxSep();
       addCtxItem("🗑 削除 (Del)", () => DL.deleteSelectedElements(), true);
@@ -476,6 +513,13 @@
       DL.visEdges.remove(existingEdgeIds);
     }
 
+    if (
+      DL.focusModeActive &&
+      typeof DL.refreshFocusModeSelection === "function"
+    ) {
+      DL.refreshFocusModeSelection();
+    }
+
     DL.hideInspector();
     DL.renderLayerDrawer();
     DL.showToast("選択要素を削除しました");
@@ -533,6 +577,9 @@
       contextMenu.classList.remove("open");
       exportDropdown.classList.remove("open");
       if (DL.isEdgeMode) DL.toggleEdgeMode(false);
+      if (DL.focusModeActive && typeof DL.setFocusMode === "function") {
+        DL.setFocusMode(false);
+      }
       DL.network.unselectAll();
       DL.hideInspector();
       return;
@@ -574,7 +621,7 @@
     } else if (key === "e") {
       e.preventDefault();
       DL.toggleEdgeMode();
-    } else if (e.key === "Delete" || e.key === "Backspace") {
+    } else if (key === "Delete" || key === "Backspace") {
       e.preventDefault();
       DL.deleteSelectedElements();
     }
