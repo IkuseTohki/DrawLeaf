@@ -159,7 +159,7 @@
     URL.revokeObjectURL(url);
   }
 
-  function normalizeLoadedDocData(raw) {
+  DL.normalizeLoadedDocData = function (raw) {
     const defaultLayers = [
       {
         id: "layer_ctrl",
@@ -201,9 +201,9 @@
             : {},
       },
     };
-  }
+  };
 
-  // JSON保存
+  // JSON保存（明示保存後は自動保存ドラフトをクリア）
   document.getElementById("btn-save-json").addEventListener("click", () => {
     DL.syncAllPositions();
     DL.docData.meta.updatedAt = new Date().toISOString();
@@ -215,6 +215,9 @@
       filename,
     );
     DL.markDirty(false);
+    if (typeof DL.clearAutosaveDraft === "function") {
+      DL.clearAutosaveDraft();
+    }
     DL.showToast(`JSONを保存しました (${filename})`);
   });
 
@@ -237,13 +240,16 @@
         ) {
           return alert("有効なDrawLeaf JSONではありません");
         }
-        DL.docData = normalizeLoadedDocData(loaded);
+        DL.docData = DL.normalizeLoadedDocData(loaded);
         DL.undoStack = [];
         DL.redoStack = [];
         DL.updateUndoRedoButtons();
         DL.hiddenLayerIds.clear();
         DL.renderFromData(true);
         DL.markDirty(false);
+        if (typeof DL.clearAutosaveDraft === "function") {
+          DL.clearAutosaveDraft();
+        }
         DL.showToast(`「${DL.docData.meta.projectName}」を読み込みました`);
       } catch (err) {
         alert("読込エラー: " + err.message);

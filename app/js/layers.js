@@ -59,6 +59,10 @@
       DL.docData.annotations = [];
       DL.docData.layout.positions = {};
       DL.renderFromData(false);
+      DL.markDirty(false);
+      if (typeof DL.clearAutosaveDraft === "function") {
+        DL.clearAutosaveDraft();
+      }
       modalProject.classList.remove("active");
       DL.showToast("キャンバスを初期化しました");
     }

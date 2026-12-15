@@ -1,17 +1,99 @@
 /**
- * メインコントローラ: 自動整列・ズーム・ネットワークイベント・右クリックメニュー・ショートカット・起動
+ * メインコントローラ: 自動整列・ズーム・ネットワークイベント・右クリックメニュー・ショートカット・自動保存・起動
  */
 (function (DL) {
   "use strict";
 
-  // 履歴ボタン & 誤閉じ防止
-  document.getElementById("btn-undo").addEventListener("click", DL.performUndo);
-  document.getElementById("btn-redo").addEventListener("click", DL.performRedo);
+  const AUTOSAVE_KEY = "drawleaf_autosave_draft_v1";
+  let autosaveTimer = null;
 
-  window.addEventListener("beforeunload", (e) => {
+  DL.saveDraftToLocalStorage = function () {
+    try {
+      DL.syncAllPositions();
+      const payload = {
+        savedAt: new Date().toISOString(),
+        docData: DL.docData,
+      };
+      localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(payload));
+    } catch (e) {
+      if (e && e.name === "QuotaExceededError") {
+        DL.showToast("自動保存の容量上限を超えました（JSON保存を推奨）");
+      }
+    }
+  };
+
+  DL.scheduleAutosave = function () {
+    if (autosaveTimer) clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(() => {
+      autosaveTimer = null;
+      DL.saveDraftToLocalStorage();
+    }, 500);
+  };
+
+  DL.clearAutosaveDraft = function () {
+    try {
+      if (autosaveTimer) {
+        clearTimeout(autosaveTimer);
+        autosaveTimer = null;
+      }
+      localStorage.removeItem(AUTOSAVE_KEY);
+    } catch (e) {}
+  };
+
+  DL.restoreAutosaveDraft = function () {
+    try {
+      const raw = localStorage.getItem(AUTOSAVE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      const doc = parsed && parsed.docData ? parsed.docData : parsed;
+      if (!doc || typeof doc !== "object" || !Array.isArray(doc.nodes)) {
+        return null;
+      }
+      if (typeof DL.normalizeLoadedDocData === "function") {
+        DL.docData = DL.normalizeLoadedDocData(doc);
+      } else {
+        DL.docData = doc;
+      }
+      return parsed.savedAt || null;
+    } catch (e) {
+      return null;
+    }
+  };
+
+  // pushHistory / markDirty をラップして編集時に自動保存を予約
+  if (typeof DL.pushHistory === "function") {
+    const origPushHistory = DL.pushHistory;
+    DL.pushHistory = function (...args) {
+      const res = origPushHistory.apply(this, args);
+      DL.scheduleAutosave();
+      return res;
+    };
+  }
+
+  if (typeof DL.markDirty === "function") {
+    const origMarkDirty = DL.markDirty;
+    DL.markDirty = function (dirty, ...args) {
+      const res = origMarkDirty.apply(this, [dirty, ...args]);
+      if (dirty) {
+        DL.scheduleAutosave();
+      }
+      return res;
+    };
+  }
+
+  // 履歴ボタン & 誤閉じ防止（未保存があれば終了前にも即時保存）
+  document.getElementById("btn-undo").addEventListener("click", () => {
+    DL.performUndo();
+    DL.scheduleAutosave();
+  });
+  document.getElementById("btn-redo").addEventListener("click", () => {
+    DL.performRedo();
+    DL.scheduleAutosave();
+  });
+
+  window.addEventListener("beforeunload", () => {
     if (DL.isDirty) {
-      e.preventDefault();
-      e.returnValue = "";
+      DL.saveDraftToLocalStorage();
     }
   });
 
@@ -92,6 +174,7 @@
 
       btnAutoLayout.classList.remove("active-toggle");
       isAutoLayoutRunning = false;
+      DL.scheduleAutosave();
       DL.showToast("階層レイアウトを適用しました（自由配置モード）");
     }, 450);
   });
@@ -459,13 +542,19 @@
 
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
-      if (e.shiftKey) DL.performRedo();
-      else DL.performUndo();
+      if (e.shiftKey) {
+        DL.performRedo();
+        DL.scheduleAutosave();
+      } else {
+        DL.performUndo();
+        DL.scheduleAutosave();
+      }
       return;
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
       e.preventDefault();
       DL.performRedo();
+      DL.scheduleAutosave();
       return;
     }
 
@@ -491,6 +580,15 @@
     }
   });
 
-  // 初期描画
+  // 初期描画（自動保存データがあれば復元）
+  const restoredAt = DL.restoreAutosaveDraft();
   DL.renderFromData(false);
+  if (restoredAt) {
+    DL.markDirty(true);
+    const timeLabel = new Date(restoredAt).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    DL.showToast(`前回の作業内容（${timeLabel} 自動保存）を復元しました`);
+  }
 })((window.DrawLeaf = window.DrawLeaf || {}));
