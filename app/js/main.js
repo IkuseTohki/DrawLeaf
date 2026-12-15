@@ -17,6 +17,12 @@
 
   // ネットワーク選択イベント
   DL.network.on("selectNode", (params) => {
+    if (
+      typeof DL.isFocusingSearchResult === "function" &&
+      DL.isFocusingSearchResult()
+    ) {
+      return;
+    }
     if (params.nodes.length > 1) DL.showMultiNodeInspector(params.nodes);
     else if (params.nodes.length === 1) DL.showNodeInspector(params.nodes[0]);
   });
@@ -187,6 +193,9 @@
       DL.visEdges.add(DL.createVisCrudEdgeConfig(e)),
     );
 
+    if (DL.currentSearchQuery && typeof DL.performSearch === "function") {
+      DL.performSearch(DL.currentSearchQuery);
+    }
     if (DL.currentViewMode === "matrix") DL.renderMatrixTable();
     if (fitView) setTimeout(() => DL.network.fit({ animation: true }), 80);
   };
@@ -323,6 +332,8 @@
     if (selectedNodes.length === 0 && selectedEdges.length === 0) return;
 
     DL.pushHistory();
+    const edgeIdsToRemove = new Set();
+
     selectedNodes.forEach((nodeId) => {
       DL.docData.nodes = DL.docData.nodes.filter((n) => n.id !== nodeId);
       DL.docData.entities = DL.docData.entities.filter((e) => e.id !== nodeId);
@@ -334,16 +345,29 @@
       DL.docData.annotations.forEach((ann) => {
         if (ann.attachedTo === nodeId) {
           delete ann.attachedTo;
-          DL.visEdges.remove(`callout_link_${ann.id}`);
+          edgeIdsToRemove.add(`callout_link_${ann.id}`);
+        }
+      });
+      edgeIdsToRemove.add(`callout_link_${nodeId}`);
+
+      DL.docData.callEdges.forEach((c) => {
+        if (c.fromNodeId === nodeId || c.toNodeId === nodeId) {
+          edgeIdsToRemove.add(c.id);
         }
       });
       DL.docData.callEdges = DL.docData.callEdges.filter(
         (c) => c.fromNodeId !== nodeId && c.toNodeId !== nodeId,
       );
+
+      DL.docData.crudEdges.forEach((c) => {
+        if (c.nodeId === nodeId || c.entityId === nodeId) {
+          edgeIdsToRemove.add(c.id);
+        }
+      });
       DL.docData.crudEdges = DL.docData.crudEdges.filter(
         (c) => c.nodeId !== nodeId && c.entityId !== nodeId,
       );
-      DL.visEdges.remove(`callout_link_${nodeId}`);
+
       DL.visNodes.remove(nodeId);
     });
 
@@ -359,8 +383,15 @@
       DL.docData.crudEdges = DL.docData.crudEdges.filter(
         (c) => c.id !== edgeId,
       );
-      DL.visEdges.remove(edgeId);
+      edgeIdsToRemove.add(edgeId);
     });
+
+    const existingEdgeIds = Array.from(edgeIdsToRemove).filter((id) =>
+      DL.visEdges.get(id),
+    );
+    if (existingEdgeIds.length > 0) {
+      DL.visEdges.remove(existingEdgeIds);
+    }
 
     DL.hideInspector();
     DL.renderLayerDrawer();
@@ -409,9 +440,13 @@
         searchInput.blur();
         return;
       }
+      if (typeof DL.closeCrudModals === "function") {
+        DL.closeCrudModals(true);
+      }
       document
         .querySelectorAll(".modal-backdrop.active")
         .forEach((m) => m.classList.remove("active"));
+      DL.pendingSpawnPos = null;
       contextMenu.classList.remove("open");
       exportDropdown.classList.remove("open");
       if (DL.isEdgeMode) DL.toggleEdgeMode(false);

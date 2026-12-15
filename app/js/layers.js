@@ -4,6 +4,20 @@
 (function (DL) {
   "use strict";
 
+  function getSortedLayers() {
+    return [...DL.docData.layers].sort(
+      (a, b) => (a.order || 0) - (b.order || 0),
+    );
+  }
+
+  function refreshLayerViews(refreshModal = false) {
+    DL.renderLayerDrawer();
+    DL.updateLayerSelects();
+    if (refreshModal) {
+      DL.renderLayerMgmtModal();
+    }
+  }
+
   DL.syncHeaderProjectName = function () {
     document.getElementById("header-project-name").textContent =
       DL.docData.meta.projectName || "Untitled";
@@ -94,9 +108,7 @@
   DL.renderLayerDrawer = function () {
     const container = document.getElementById("layer-filter-list");
     container.innerHTML = "";
-    const sorted = [...DL.docData.layers].sort(
-      (a, b) => (a.order || 0) - (b.order || 0),
-    );
+    const sorted = getSortedLayers();
 
     sorted.forEach((l) => {
       const isHidden = DL.hiddenLayerIds.has(l.id);
@@ -122,9 +134,7 @@
   };
 
   DL.updateLayerSelects = function () {
-    const sorted = [...DL.docData.layers].sort(
-      (a, b) => (a.order || 0) - (b.order || 0),
-    );
+    const sorted = getSortedLayers();
     ["method-layer", "property-layer"].forEach((id) => {
       const sel = document.getElementById(id);
       if (!sel) return;
@@ -187,18 +197,22 @@
       },
     });
     document.getElementById("new-layer-name").value = "";
-    DL.renderLayerMgmtModal();
-    DL.renderLayerDrawer();
-    DL.updateLayerSelects();
+    refreshLayerViews(true);
     DL.showToast(`レイヤー「${name}」を追加しました`);
   });
+
+  function swapLayerOrder(currentLayer, targetLayer) {
+    DL.pushHistory();
+    const tmp = currentLayer.order;
+    currentLayer.order = targetLayer.order;
+    targetLayer.order = tmp;
+    refreshLayerViews(true);
+  }
 
   DL.renderLayerMgmtModal = function () {
     const list = document.getElementById("layer-mgmt-list");
     list.innerHTML = "";
-    const sorted = [...DL.docData.layers].sort(
-      (a, b) => (a.order || 0) - (b.order || 0),
-    );
+    const sorted = getSortedLayers();
 
     sorted.forEach((l, idx) => {
       const nodeCount = DL.docData.nodes.filter((n) => n.layer === l.id).length;
@@ -222,25 +236,11 @@
       `;
 
       row.querySelector(".btn-up").addEventListener("click", () => {
-        DL.pushHistory();
-        const prev = sorted[idx - 1];
-        const tmp = l.order;
-        l.order = prev.order;
-        prev.order = tmp;
-        DL.renderLayerMgmtModal();
-        DL.renderLayerDrawer();
-        DL.updateLayerSelects();
+        swapLayerOrder(l, sorted[idx - 1]);
       });
 
       row.querySelector(".btn-down").addEventListener("click", () => {
-        DL.pushHistory();
-        const next = sorted[idx + 1];
-        const tmp = l.order;
-        l.order = next.order;
-        next.order = tmp;
-        DL.renderLayerMgmtModal();
-        DL.renderLayerDrawer();
-        DL.updateLayerSelects();
+        swapLayerOrder(l, sorted[idx + 1]);
       });
 
       row.querySelector(".layer-name-input").addEventListener("change", (e) => {
@@ -251,8 +251,7 @@
         }
         DL.pushHistory();
         l.name = val;
-        DL.renderLayerDrawer();
-        DL.updateLayerSelects();
+        refreshLayerViews(false);
       });
 
       row.querySelector(".layer-preset-sel").addEventListener("change", (e) => {
@@ -260,8 +259,7 @@
         if (!p) return;
         DL.pushHistory();
         l.color = { background: p.bg, border: p.border, text: p.text };
-        DL.renderLayerMgmtModal();
-        DL.renderLayerDrawer();
+        refreshLayerViews(true);
         DL.refreshNodesColorByLayer(l.id);
       });
 
@@ -289,9 +287,7 @@
         DL.docData.layers = DL.docData.layers.filter(
           (item) => item.id !== l.id,
         );
-        DL.renderLayerMgmtModal();
-        DL.renderLayerDrawer();
-        DL.updateLayerSelects();
+        refreshLayerViews(true);
         DL.showToast(`レイヤー「${l.name}」を削除しました`);
       });
 

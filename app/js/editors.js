@@ -22,20 +22,35 @@
     return { x: 0, y: 0 };
   };
 
+  function openModalWithFocus(modalEl, focusElId) {
+    if (typeof DL.updateLayerSelects === "function") {
+      DL.updateLayerSelects();
+    }
+    modalEl.classList.add("active");
+    if (focusElId) {
+      setTimeout(() => {
+        const el = document.getElementById(focusElId);
+        if (el) el.focus();
+      }, 40);
+    }
+  }
+
+  function closeSpawnModal(modalEl) {
+    DL.pendingSpawnPos = null;
+    modalEl.classList.remove("active");
+  }
+
   // メソッド作成
   const modalMethod = document.getElementById("modal-method");
   DL.openMethodModal = function () {
-    DL.updateLayerSelects();
-    modalMethod.classList.add("active");
-    setTimeout(() => document.getElementById("method-name").focus(), 40);
+    openModalWithFocus(modalMethod, "method-name");
   };
   document
     .getElementById("btn-dock-method")
     .addEventListener("click", DL.openMethodModal);
-  document.getElementById("btn-cancel-method").addEventListener("click", () => {
-    DL.pendingSpawnPos = null;
-    modalMethod.classList.remove("active");
-  });
+  document
+    .getElementById("btn-cancel-method")
+    .addEventListener("click", () => closeSpawnModal(modalMethod));
   document.getElementById("btn-submit-method").addEventListener("click", () => {
     const containerName = document
       .getElementById("method-container")
@@ -73,19 +88,14 @@
   // プロパティ作成
   const modalProperty = document.getElementById("modal-property");
   DL.openPropertyModal = function () {
-    DL.updateLayerSelects();
-    modalProperty.classList.add("active");
-    setTimeout(() => document.getElementById("property-name").focus(), 40);
+    openModalWithFocus(modalProperty, "property-name");
   };
   document
     .getElementById("btn-dock-property")
     .addEventListener("click", DL.openPropertyModal);
   document
     .getElementById("btn-cancel-property")
-    .addEventListener("click", () => {
-      DL.pendingSpawnPos = null;
-      modalProperty.classList.remove("active");
-    });
+    .addEventListener("click", () => closeSpawnModal(modalProperty));
   document
     .getElementById("btn-submit-property")
     .addEventListener("click", () => {
@@ -128,16 +138,14 @@
   // テーブル作成
   const modalTable = document.getElementById("modal-table");
   DL.openTableModal = function () {
-    modalTable.classList.add("active");
-    setTimeout(() => document.getElementById("table-name").focus(), 40);
+    openModalWithFocus(modalTable, "table-name");
   };
   document
     .getElementById("btn-dock-table")
     .addEventListener("click", DL.openTableModal);
-  document.getElementById("btn-cancel-table").addEventListener("click", () => {
-    DL.pendingSpawnPos = null;
-    modalTable.classList.remove("active");
-  });
+  document
+    .getElementById("btn-cancel-table")
+    .addEventListener("click", () => closeSpawnModal(modalTable));
   document.getElementById("btn-submit-table").addEventListener("click", () => {
     const name = document.getElementById("table-name").value.trim();
     const logical = document.getElementById("table-logical").value.trim();
@@ -232,10 +240,7 @@
     .addEventListener("click", () => DL.openAnnotationModal("branch"));
   document
     .getElementById("btn-cancel-annotation")
-    .addEventListener("click", () => {
-      DL.pendingSpawnPos = null;
-      modalAnnotation.classList.remove("active");
-    });
+    .addEventListener("click", () => closeSpawnModal(modalAnnotation));
 
   document
     .getElementById("btn-submit-annotation")
@@ -302,6 +307,72 @@
     }
   }
 
+  function cancelPendingEdgeIfNeeded() {
+    if (pendingEdgeCallback) {
+      const cb = pendingEdgeCallback;
+      pendingEdgeCallback = null;
+      pendingEdgeData = null;
+      cb(null);
+      continueEdgeModeIfActive();
+    }
+    editingCrudEdge = null;
+  }
+
+  DL.closeCrudModals = function (shouldCancelPending = true) {
+    const wasOpen =
+      modalCrud.classList.contains("active") ||
+      modalPropCrud.classList.contains("active");
+    modalCrud.classList.remove("active");
+    modalPropCrud.classList.remove("active");
+    if (shouldCancelPending && wasOpen) {
+      cancelPendingEdgeIfNeeded();
+    } else {
+      editingCrudEdge = null;
+      pendingEdgeCallback = null;
+      pendingEdgeData = null;
+    }
+  };
+
+  function persistCrudEdge({
+    targetType,
+    actions,
+    toastMessage,
+    visConfigBuilder,
+    openInspector = false,
+  }) {
+    DL.pushHistory();
+    if (editingCrudEdge) {
+      editingCrudEdge.actions = actions;
+      DL.visEdges.update(visConfigBuilder(editingCrudEdge));
+      if (openInspector && typeof DL.showEdgeInspector === "function") {
+        DL.showEdgeInspector(editingCrudEdge.id);
+      }
+      DL.showToast(toastMessage);
+      DL.closeCrudModals(false);
+      return;
+    }
+
+    const newEdge = {
+      id: DL.generateId("crud"),
+      nodeId: pendingEdgeData.from.id,
+      entityId: pendingEdgeData.to.id,
+      targetType,
+      actions,
+    };
+    DL.docData.crudEdges.push(newEdge);
+    const cb = pendingEdgeCallback;
+    DL.closeCrudModals(false);
+    if (cb) {
+      cb(visConfigBuilder(newEdge));
+      continueEdgeModeIfActive();
+    }
+    DL.showToast(toastMessage);
+  }
+
+  function formatMemberName(member) {
+    return `${member.container ? member.container + "." : ""}${member.name}`;
+  }
+
   DL.handleEdgeConnection = function (edgeData, callback) {
     const fromNode = DL.docData.nodes.find((n) => n.id === edgeData.from);
     const fromBranch = DL.docData.annotations.find(
@@ -332,9 +403,8 @@
       DL.pushHistory();
       const fromId = fromNode ? fromNode.id : fromBranch.id;
       const toId = toNode ? toNode.id : toBranch.id;
-      const edgeId = DL.generateId("call");
       const newEdge = {
-        id: edgeId,
+        id: DL.generateId("call"),
         fromNodeId: fromId,
         toNodeId: toId,
         callType: "sync",
@@ -366,9 +436,9 @@
       ? "プロパティアクセスの編集"
       : "プロパティアクセスの設定";
     document.getElementById("prop-crud-modal-method").textContent =
-      `${fromMethod.container ? fromMethod.container + "." : ""}${fromMethod.name}`;
+      formatMemberName(fromMethod);
     document.getElementById("prop-crud-modal-property").textContent =
-      `${toProp.container ? toProp.container + "." : ""}${toProp.name}`;
+      formatMemberName(toProp);
 
     if (existingEdge) {
       const ops = new Set(existingEdge.actions.map((a) => a.type));
@@ -383,15 +453,7 @@
 
   document
     .getElementById("btn-cancel-prop-crud")
-    .addEventListener("click", () => {
-      modalPropCrud.classList.remove("active");
-      if (pendingEdgeCallback) {
-        pendingEdgeCallback(null);
-        pendingEdgeCallback = null;
-        continueEdgeModeIfActive();
-      }
-      editingCrudEdge = null;
-    });
+    .addEventListener("click", () => DL.closeCrudModals(true));
 
   document
     .getElementById("btn-submit-prop-crud")
@@ -399,34 +461,19 @@
       const ops = [];
       if (document.getElementById("prop-op-r").checked) ops.push("READ");
       if (document.getElementById("prop-op-u").checked) ops.push("UPDATE");
-      if (ops.length === 0)
+      if (ops.length === 0) {
         return alert("少なくとも1つの操作を選択してください");
-
-      DL.pushHistory();
-      const actions = ops.map((op) => ({ type: op }));
-
-      if (editingCrudEdge) {
-        editingCrudEdge.actions = actions;
-        DL.visEdges.update(DL.createVisCrudEdgeConfig(editingCrudEdge));
-        DL.showEdgeInspector(editingCrudEdge.id);
-        DL.showToast("プロパティアクセスを更新しました");
-      } else {
-        const edgeId = DL.generateId("crud");
-        const newEdge = {
-          id: edgeId,
-          nodeId: pendingEdgeData.from.id,
-          entityId: pendingEdgeData.to.id,
-          targetType: "property",
-          actions,
-        };
-        DL.docData.crudEdges.push(newEdge);
-        pendingEdgeCallback(DL.createVisCrudEdgeConfig(newEdge));
-        pendingEdgeCallback = null;
-        continueEdgeModeIfActive();
-        DL.showToast("プロパティアクセスを設定しました");
       }
-      modalPropCrud.classList.remove("active");
-      editingCrudEdge = null;
+
+      persistCrudEdge({
+        targetType: "property",
+        actions: ops.map((op) => ({ type: op })),
+        toastMessage: editingCrudEdge
+          ? "プロパティアクセスを更新しました"
+          : "プロパティアクセスを設定しました",
+        visConfigBuilder: DL.createVisCrudEdgeConfig,
+        openInspector: Boolean(editingCrudEdge),
+      });
     });
 
   const modalCrud = document.getElementById("modal-crud");
@@ -436,7 +483,7 @@
       ? "CRUD関連付けの編集"
       : "CRUD関連付けの設定";
     document.getElementById("crud-modal-method").textContent =
-      `${methodNode.container ? methodNode.container + "." : ""}${methodNode.name}`;
+      formatMemberName(methodNode);
     document.getElementById("crud-modal-table").textContent = entity.name;
 
     const colsContainer = document.getElementById("crud-columns-list");
@@ -469,15 +516,9 @@
     modalCrud.classList.add("active");
   }
 
-  document.getElementById("btn-cancel-crud").addEventListener("click", () => {
-    modalCrud.classList.remove("active");
-    if (pendingEdgeCallback) {
-      pendingEdgeCallback(null);
-      pendingEdgeCallback = null;
-      continueEdgeModeIfActive();
-    }
-    editingCrudEdge = null;
-  });
+  document
+    .getElementById("btn-cancel-crud")
+    .addEventListener("click", () => DL.closeCrudModals(true));
 
   document.getElementById("btn-submit-crud").addEventListener("click", () => {
     const ops = [];
@@ -485,10 +526,10 @@
     if (document.getElementById("crud-op-r").checked) ops.push("READ");
     if (document.getElementById("crud-op-u").checked) ops.push("UPDATE");
     if (document.getElementById("crud-op-d").checked) ops.push("DELETE");
-    if (ops.length === 0)
+    if (ops.length === 0) {
       return alert("少なくとも1つの操作（C/R/U/D）を選択してください");
+    }
 
-    DL.pushHistory();
     const selectedCols = Array.from(
       document.querySelectorAll("#crud-columns-list input:checked"),
     ).map((cb) => cb.value);
@@ -499,28 +540,15 @@
       condition,
     }));
 
-    if (editingCrudEdge) {
-      editingCrudEdge.actions = actions;
-      DL.visEdges.update(DL.createVisCrudEdgeConfig(editingCrudEdge));
-      DL.showEdgeInspector(editingCrudEdge.id);
-      DL.showToast("CRUD設定を更新しました");
-    } else {
-      const edgeId = DL.generateId("crud");
-      const newEdge = {
-        id: edgeId,
-        nodeId: pendingEdgeData.from.id,
-        entityId: pendingEdgeData.to.id,
-        targetType: "entity",
-        actions,
-      };
-      DL.docData.crudEdges.push(newEdge);
-      pendingEdgeCallback(DL.createVisCrudEdgeConfig(newEdge));
-      pendingEdgeCallback = null;
-      continueEdgeModeIfActive();
-      DL.showToast("CRUD関連付けを保存しました");
-    }
-    modalCrud.classList.remove("active");
-    editingCrudEdge = null;
+    persistCrudEdge({
+      targetType: "entity",
+      actions,
+      toastMessage: editingCrudEdge
+        ? "CRUD設定を更新しました"
+        : "CRUD関連付けを保存しました",
+      visConfigBuilder: DL.createVisCrudEdgeConfig,
+      openInspector: Boolean(editingCrudEdge),
+    });
   });
 
   DL.openCrudEditorById = function (edgeId) {

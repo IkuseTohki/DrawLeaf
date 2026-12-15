@@ -10,6 +10,11 @@
   let currentMatchIndex = 0;
   let matchCase = false;
   let useRegex = false;
+  let isFocusingSearchResult = false;
+
+  DL.isFocusingSearchResult = function () {
+    return isFocusingSearchResult;
+  };
 
   const searchInput = document.getElementById("search-input");
   const searchCount = document.getElementById("search-count");
@@ -248,7 +253,16 @@
       scale: 1.1,
       animation: { duration: 280, easingFunction: "easeInOutQuad" },
     });
-    DL.network.selectNodes([targetId]);
+
+    isFocusingSearchResult = true;
+    try {
+      DL.network.selectNodes([targetId]);
+    } finally {
+      setTimeout(() => {
+        isFocusingSearchResult = false;
+      }, 0);
+    }
+
     searchCount.textContent = `${index + 1}/${DL.matchedNodeIds.length}`;
     DL.renderSearchResultsCard();
   }
@@ -257,22 +271,22 @@
     const updates = [];
     const isSearching = DL.currentSearchQuery.length > 0;
     const applyHighlight = (id, isMatched, baseCfg, defaultHidden) => {
+      const baseFont = baseCfg.font || { color: "#0f172a" };
       if (!isSearching) {
         updates.push({
           id,
           borderWidth: baseCfg.borderWidth,
           color: baseCfg.color,
-          font: baseCfg.font,
+          font: baseFont,
           opacity: 1.0,
           hidden: Boolean(defaultHidden),
         });
       } else if (isMatched) {
-        // 検索ヒット時は非表示レイヤーに属していても一時表示する
         updates.push({
           id,
           borderWidth: 3,
           color: { background: baseCfg.color.background, border: "#2563eb" },
-          font: baseCfg.font,
+          font: baseFont,
           opacity: 1.0,
           hidden: false,
         });
@@ -281,7 +295,7 @@
           id,
           borderWidth: 1,
           color: { background: "#f8fafc", border: "#e2e8f0" },
-          font: { color: "#cbd5e1" },
+          font: { ...baseFont, color: "#cbd5e1" },
           opacity: 0.22,
           hidden: Boolean(defaultHidden),
         });

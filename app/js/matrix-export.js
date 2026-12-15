@@ -159,6 +159,50 @@
     URL.revokeObjectURL(url);
   }
 
+  function normalizeLoadedDocData(raw) {
+    const defaultLayers = [
+      {
+        id: "layer_ctrl",
+        name: "Controller",
+        order: 1,
+        color: { background: "#dbeafe", border: "#2563eb", text: "#1e3a8a" },
+      },
+    ];
+    const layers =
+      Array.isArray(raw.layers) && raw.layers.length > 0
+        ? raw.layers
+        : defaultLayers;
+    const validLayerIds = new Set(layers.map((l) => l.id));
+    const fallbackLayerId = layers[0].id;
+
+    const nodes = (Array.isArray(raw.nodes) ? raw.nodes : []).map((n) => ({
+      ...n,
+      layer: validLayerIds.has(n.layer) ? n.layer : fallbackLayerId,
+    }));
+
+    return {
+      version: raw.version || "1.0",
+      meta: {
+        projectName: raw.meta?.projectName || "Untitled",
+        createdAt: raw.meta?.createdAt || new Date().toISOString(),
+        updatedAt: raw.meta?.updatedAt || new Date().toISOString(),
+        description: raw.meta?.description || "",
+      },
+      layers,
+      entities: Array.isArray(raw.entities) ? raw.entities : [],
+      nodes,
+      callEdges: Array.isArray(raw.callEdges) ? raw.callEdges : [],
+      crudEdges: Array.isArray(raw.crudEdges) ? raw.crudEdges : [],
+      annotations: Array.isArray(raw.annotations) ? raw.annotations : [],
+      layout: {
+        positions:
+          raw.layout && typeof raw.layout.positions === "object"
+            ? raw.layout.positions
+            : {},
+      },
+    };
+  }
+
   // JSON保存
   document.getElementById("btn-save-json").addEventListener("click", () => {
     DL.syncAllPositions();
@@ -186,11 +230,14 @@
     reader.onload = (ev) => {
       try {
         const loaded = JSON.parse(ev.target.result);
-        if (!loaded.version || !Array.isArray(loaded.nodes))
+        if (
+          !loaded ||
+          typeof loaded !== "object" ||
+          !Array.isArray(loaded.nodes)
+        ) {
           return alert("有効なDrawLeaf JSONではありません");
-        DL.docData = loaded;
-        DL.docData.annotations = DL.docData.annotations || [];
-        DL.docData.layout = DL.docData.layout || { positions: {} };
+        }
+        DL.docData = normalizeLoadedDocData(loaded);
         DL.undoStack = [];
         DL.redoStack = [];
         DL.updateUndoRedoButtons();
@@ -296,14 +343,16 @@
     return rows;
   }
 
+  function sanitizeCsvCell(val) {
+    const str = String(val);
+    const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+
   function exportMatrixAsCsv() {
     exportDropdown.classList.remove("open");
     const rows = buildMatrixRowsArray();
-    const csv = rows
-      .map((r) =>
-        r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","),
-      )
-      .join("\r\n");
+    const csv = rows.map((r) => r.map(sanitizeCsvCell).join(",")).join("\r\n");
     const bom = new Uint8Array([0xef, 0xbb, 0xbf]);
     const filename = `${getSafeProjectName()}_CRUD_${getTimestampStr()}.csv`;
     downloadBlob(

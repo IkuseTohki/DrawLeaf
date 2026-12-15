@@ -48,6 +48,43 @@
     y: 3,
   };
 
+  function buildBaseBoxConfig({
+    id,
+    label,
+    pos,
+    color,
+    font,
+    margin = 10,
+    borderWidth = 1.5,
+    borderRadius = 10,
+    borderDashes = false,
+    hidden = false,
+  }) {
+    return {
+      id,
+      label,
+      shape: "box",
+      margin,
+      x: pos ? pos.x : undefined,
+      y: pos ? pos.y : undefined,
+      hidden,
+      shadow: CARD_SHADOW,
+      borderWidth,
+      shapeProperties: { borderDashes, borderRadius },
+      color: { background: color.background, border: color.border },
+      font,
+    };
+  }
+
+  function buildBranchArrows(hasBranch) {
+    return hasBranch
+      ? {
+          from: { enabled: true, type: "diamond", scaleFactor: 0.9 },
+          to: { enabled: true, type: "arrow" },
+        }
+      : "to";
+  }
+
   DL.getNodeBaseColor = function (node) {
     if (node.color) return node.color;
     const layer = DL.docData.layers.find((l) => l.id === node.layer);
@@ -119,54 +156,47 @@
         ] || "";
       const visPrefix = sym ? `${sym} ` : "";
       const typeSuffix = node.propertyType ? `: ${node.propertyType}` : "";
-      return {
+      return buildBaseBoxConfig({
         id: node.id,
         label: `${node.container ? node.container + "\n" : ""}${visPrefix}${node.name}${typeSuffix}`,
-        shape: "box",
+        pos,
+        color: c,
         margin: 9,
-        x: pos ? pos.x : undefined,
-        y: pos ? pos.y : undefined,
-        hidden: isHidden,
-        shadow: CARD_SHADOW,
         borderWidth: 1.5,
-        shapeProperties: { borderDashes: [4, 4], borderRadius: 10 },
-        color: { background: c.background, border: c.border },
+        borderRadius: 10,
+        borderDashes: [4, 4],
+        hidden: isHidden,
         font: { color: c.text || "#0f172a", italics: true, bold: false },
-      };
+      });
     }
 
     const paramsText = DL.formatParameters(node.parameters);
-    return {
+    return buildBaseBoxConfig({
       id: node.id,
       label: `${node.container ? node.container + "\n" : ""}${node.name}(${paramsText})`,
-      shape: "box",
+      pos,
+      color: c,
       margin: 11,
-      x: pos ? pos.x : undefined,
-      y: pos ? pos.y : undefined,
-      hidden: isHidden,
-      shadow: CARD_SHADOW,
       borderWidth: 1.5,
-      shapeProperties: { borderDashes: false, borderRadius: 10 },
-      color: { background: c.background, border: c.border },
+      borderRadius: 10,
+      borderDashes: false,
+      hidden: isHidden,
       font: { color: c.text || "#0f172a", italics: false, bold: true },
-    };
+    });
   };
 
   DL.createVisEntityConfig = function (ent, pos) {
     const c = DL.getEntityBaseColor(ent);
-    return {
+    return buildBaseBoxConfig({
       id: ent.id,
       label: `📊 ${ent.name}\n(${ent.logicalName || ent.name})\n[${(ent.columns || []).length} cols]`,
-      shape: "box",
+      pos,
+      color: c,
       margin: 12,
-      x: pos ? pos.x : undefined,
-      y: pos ? pos.y : undefined,
-      shadow: CARD_SHADOW,
       borderWidth: 1.5,
-      shapeProperties: { borderRadius: 10 },
-      color: { background: c.background, border: c.border },
+      borderRadius: 10,
       font: { color: c.text || "#9a3412", bold: true },
-    };
+    });
   };
 
   DL.createVisAnnotationConfig = function (ann, pos) {
@@ -186,33 +216,27 @@
       };
     }
     if (ann.kind === "callout") {
-      return {
+      return buildBaseBoxConfig({
         id: ann.id,
         label: `💬 ${ann.text}`,
-        shape: "box",
+        pos,
+        color: c,
         margin: 10,
-        x: pos ? pos.x : undefined,
-        y: pos ? pos.y : undefined,
-        shadow: CARD_SHADOW,
         borderWidth: 1.5,
-        shapeProperties: { borderRadius: 14 },
-        color: { background: c.background, border: c.border },
+        borderRadius: 14,
         font: { color: c.text || "#0c4a6e", align: "left" },
-      };
+      });
     }
-    return {
+    return buildBaseBoxConfig({
       id: ann.id,
       label: `📝 ${ann.text}`,
-      shape: "box",
+      pos,
+      color: c,
       margin: 10,
-      x: pos ? pos.x : undefined,
-      y: pos ? pos.y : undefined,
-      shadow: CARD_SHADOW,
       borderWidth: 1,
-      shapeProperties: { borderRadius: 8 },
-      color: { background: c.background, border: c.border },
+      borderRadius: 8,
       font: { color: c.text || "#713f12", align: "left" },
-    };
+    });
   };
 
   DL.createCalloutLinkEdgeConfig = function (ann) {
@@ -243,12 +267,7 @@
       from: edge.fromNodeId,
       to: edge.toNodeId,
       label: parts.join("\n") || undefined,
-      arrows: hasBranch
-        ? {
-            from: { enabled: true, type: "diamond", scaleFactor: 0.9 },
-            to: { enabled: true, type: "arrow" },
-          }
-        : "to",
+      arrows: buildBranchArrows(hasBranch),
       color: { color: hasBranch ? "#d97706" : "#64748b" },
       dashes: false,
       width: hasBranch ? 2 : 1.5,
@@ -284,12 +303,7 @@
       id: edge.id,
       from: edge.nodeId,
       to: edge.entityId,
-      arrows: hasBranch
-        ? {
-            from: { enabled: true, type: "diamond", scaleFactor: 0.9 },
-            to: { enabled: true, type: "arrow" },
-          }
-        : "to",
+      arrows: buildBranchArrows(hasBranch),
       label: condLine ? `${badge}\n${condLine}` : badge,
       color: { color: isProp ? "#8b5cf6" : "#ea580c" },
       dashes: isProp ? [6, 4] : true,
