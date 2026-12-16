@@ -405,6 +405,11 @@
   function applyEdgeFocusStyles() {
     const edgeUpdates = [];
     const activeFocus = DL.focusModeActive && !DL.currentSearchQuery;
+    const edgeFontBase = {
+      face: DL.FONT_FAMILIES?.code || "monospace",
+      size: 11,
+      background: "rgba(255, 255, 255, 0.92)",
+    };
 
     (DL.docData.callEdges || []).forEach((edge) => {
       const baseCfg = DL.createVisCallEdgeConfig(edge);
@@ -413,21 +418,21 @@
           id: edge.id,
           color: baseCfg.color,
           width: baseCfg.width,
-          font: { color: "#334155" },
+          font: { ...edgeFontBase, color: "#334155" },
         });
       } else if (focusedEdgeSet.has(edge.id)) {
         edgeUpdates.push({
           id: edge.id,
           color: baseCfg.color,
           width: Math.max(baseCfg.width || 1.5, 2.5),
-          font: { color: "#0f172a" },
+          font: { ...edgeFontBase, color: "#0f172a" },
         });
       } else {
         edgeUpdates.push({
           id: edge.id,
           color: { color: "rgba(148, 163, 184, 0.22)" },
           width: 1,
-          font: { color: "rgba(148, 163, 184, 0.25)" },
+          font: { ...edgeFontBase, color: "rgba(148, 163, 184, 0.25)" },
         });
       }
     });
@@ -439,21 +444,21 @@
           id: edge.id,
           color: baseCfg.color,
           width: baseCfg.width,
-          font: { color: "#334155" },
+          font: { ...edgeFontBase, color: "#334155" },
         });
       } else if (focusedEdgeSet.has(edge.id)) {
         edgeUpdates.push({
           id: edge.id,
           color: baseCfg.color,
           width: Math.max(baseCfg.width || 2, 2.8),
-          font: { color: "#0f172a" },
+          font: { ...edgeFontBase, color: "#0f172a" },
         });
       } else {
         edgeUpdates.push({
           id: edge.id,
           color: { color: "rgba(148, 163, 184, 0.22)" },
           width: 1,
-          font: { color: "rgba(148, 163, 184, 0.25)" },
+          font: { ...edgeFontBase, color: "rgba(148, 163, 184, 0.25)" },
         });
       }
     });

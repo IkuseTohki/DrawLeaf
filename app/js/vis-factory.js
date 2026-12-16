@@ -4,6 +4,16 @@
 (function (DL) {
   "use strict";
 
+  const UI_FONT_FAMILY =
+    '"Inter", "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", system-ui, -apple-system, sans-serif';
+  const CODE_FONT_FAMILY =
+    '"JetBrains Mono", "Fira Code", "Cascadia Code", "Source Code Pro", "Consolas", "Noto Sans JP", monospace';
+
+  DL.FONT_FAMILIES = {
+    ui: UI_FONT_FAMILY,
+    code: CODE_FONT_FAMILY,
+  };
+
   DL.visNodes = new vis.DataSet([]);
   DL.visEdges = new vis.DataSet([]);
   DL.graphContainer = document.getElementById("graph-view");
@@ -33,8 +43,22 @@
           }
         },
       },
+      nodes: {
+        font: {
+          face: CODE_FONT_FAMILY,
+          size: 13,
+          color: "#0f172a",
+        },
+      },
       edges: {
-        font: { size: 11, align: "middle", background: "#ffffff" },
+        font: {
+          face: CODE_FONT_FAMILY,
+          size: 11,
+          color: "#334155",
+          align: "middle",
+          background: "rgba(255, 255, 255, 0.92)",
+          strokeWidth: 0,
+        },
         smooth: { type: "cubicBezier", forceDirection: "none" },
       },
     },
@@ -72,7 +96,11 @@
       borderWidth,
       shapeProperties: { borderDashes, borderRadius },
       color: { background: color.background, border: color.border },
-      font,
+      font: {
+        face: CODE_FONT_FAMILY,
+        size: 13,
+        ...font,
+      },
     };
   }
 
@@ -166,7 +194,13 @@
         borderRadius: 10,
         borderDashes: [4, 4],
         hidden: isHidden,
-        font: { color: c.text || "#0f172a", italics: true, bold: false },
+        font: {
+          face: CODE_FONT_FAMILY,
+          size: 12,
+          color: c.text || "#0f172a",
+          italics: true,
+          bold: false,
+        },
       });
     }
 
@@ -181,7 +215,13 @@
       borderRadius: 10,
       borderDashes: false,
       hidden: isHidden,
-      font: { color: c.text || "#0f172a", italics: false, bold: true },
+      font: {
+        face: CODE_FONT_FAMILY,
+        size: 13,
+        color: c.text || "#0f172a",
+        italics: false,
+        bold: true,
+      },
     });
   };
 
@@ -195,7 +235,12 @@
       margin: 12,
       borderWidth: 1.5,
       borderRadius: 10,
-      font: { color: c.text || "#9a3412", bold: true },
+      font: {
+        face: CODE_FONT_FAMILY,
+        size: 13,
+        color: c.text || "#9a3412",
+        bold: true,
+      },
     });
   };
 
@@ -212,7 +257,12 @@
         shadow: CARD_SHADOW,
         borderWidth: 1.5,
         color: { background: c.background, border: c.border },
-        font: { color: c.text || "#78350f", bold: true },
+        font: {
+          face: CODE_FONT_FAMILY,
+          size: 12,
+          color: c.text || "#78350f",
+          bold: true,
+        },
       };
     }
     if (ann.kind === "callout") {
@@ -224,7 +274,12 @@
         margin: 10,
         borderWidth: 1.5,
         borderRadius: 14,
-        font: { color: c.text || "#0c4a6e", align: "left" },
+        font: {
+          face: UI_FONT_FAMILY,
+          size: 12,
+          color: c.text || "#0c4a6e",
+          align: "left",
+        },
       });
     }
     return buildBaseBoxConfig({
@@ -235,7 +290,12 @@
       margin: 10,
       borderWidth: 1,
       borderRadius: 8,
-      font: { color: c.text || "#713f12", align: "left" },
+      font: {
+        face: UI_FONT_FAMILY,
+        size: 12,
+        color: c.text || "#713f12",
+        align: "left",
+      },
     });
   };
 
