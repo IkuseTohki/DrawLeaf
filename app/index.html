@@ -5,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>DrawLeaf - コールグラフ & CRUD モデリングツール</title>
     <link rel="stylesheet" href="./css/style.css" />
-    <link rel="stylesheet" href="css/typography-override.css" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -303,11 +302,7 @@
           >
             🎨 レイヤー定義管理...
           </button>
-          <button
-            class="btn"
-            id="btn-reset-canvas"
-            style="color: #dc2626; border-color: #fecaca"
-          >
+          <button class="btn danger" id="btn-reset-canvas">
             🔄 キャンバス初期化
           </button>
         </div>
@@ -352,23 +347,9 @@
               type="text"
               id="new-layer-name"
               placeholder="例: Domain / Infra"
-              style="
-                flex: 1;
-                padding: 7px 10px;
-                border: 1px solid #cbd5e1;
-                border-radius: 6px;
-                font-size: 0.84rem;
-              "
+              style="flex: 1"
             />
-            <select
-              id="new-layer-preset"
-              style="
-                padding: 7px 10px;
-                border: 1px solid #cbd5e1;
-                border-radius: 6px;
-                font-size: 0.84rem;
-              "
-            ></select>
+            <select id="new-layer-preset"></select>
             <button class="btn btn-primary" id="btn-add-layer">＋ 追加</button>
           </div>
         </div>
