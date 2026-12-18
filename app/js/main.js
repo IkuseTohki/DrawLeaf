@@ -40,22 +40,58 @@
     } catch (e) {}
   };
 
-  DL.restoreAutosaveDraft = function () {
+  const AUTOSAVE_BACKUP_KEY = "drawleaf_autosave_draft_corrupt_v1";
+  let pendingCorruptDraftToast = false;
+
+  function ensureDocDataShape(doc) {
+    const safe = doc && typeof doc === "object" ? doc : {};
+    safe.layers = Array.isArray(safe.layers) ? safe.layers : [];
+    safe.entities = Array.isArray(safe.entities) ? safe.entities : [];
+    safe.nodes = Array.isArray(safe.nodes) ? safe.nodes : [];
+    safe.callEdges = Array.isArray(safe.callEdges) ? safe.callEdges : [];
+    safe.crudEdges = Array.isArray(safe.crudEdges) ? safe.crudEdges : [];
+    safe.annotations = Array.isArray(safe.annotations) ? safe.annotations : [];
+    safe.layout =
+      safe.layout && typeof safe.layout === "object" ? safe.layout : {};
+    safe.layout.positions =
+      safe.layout.positions && typeof safe.layout.positions === "object"
+        ? safe.layout.positions
+        : {};
+    return safe;
+  }
+
+  function backupAndClearCorruptDraft(raw) {
     try {
-      const raw = localStorage.getItem(AUTOSAVE_KEY);
+      if (raw) {
+        localStorage.setItem(
+          AUTOSAVE_BACKUP_KEY,
+          JSON.stringify({ backedUpAt: new Date().toISOString(), raw }),
+        );
+      }
+      localStorage.removeItem(AUTOSAVE_KEY);
+    } catch (e) {}
+    pendingCorruptDraftToast = true;
+  }
+
+  DL.restoreAutosaveDraft = function () {
+    let raw = null;
+    try {
+      raw = localStorage.getItem(AUTOSAVE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       const doc = parsed && parsed.docData ? parsed.docData : parsed;
       if (!doc || typeof doc !== "object" || !Array.isArray(doc.nodes)) {
+        backupAndClearCorruptDraft(raw);
         return null;
       }
-      if (typeof DL.normalizeLoadedDocData === "function") {
-        DL.docData = DL.normalizeLoadedDocData(doc);
-      } else {
-        DL.docData = doc;
-      }
-      return parsed.savedAt || null;
+      const normalized =
+        typeof DL.normalizeLoadedDocData === "function"
+          ? DL.normalizeLoadedDocData(doc)
+          : doc;
+      DL.docData = ensureDocDataShape(normalized);
+      return parsed.savedAt || new Date().toISOString();
     } catch (e) {
+      backupAndClearCorruptDraft(raw);
       return null;
     }
   };
@@ -100,9 +136,7 @@
   }
 
   window.addEventListener("beforeunload", () => {
-    if (DL.isDirty) {
-      DL.saveDraftToLocalStorage();
-    }
+    DL.saveDraftToLocalStorage();
   });
 
   // ネットワーク選択イベント
@@ -627,15 +661,26 @@
     }
   });
 
-  // 初期描画（自動保存データがあれば復元）
+  // 初期描画（自動保存データがあれば最優先で復元）
   const restoredAt = DL.restoreAutosaveDraft();
   DL.renderFromData(false);
   if (restoredAt) {
-    DL.markDirty(true);
-    const timeLabel = new Date(restoredAt).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-    DL.showToast(`前回の作業内容（${timeLabel} 自動保存）を復元しました`);
+    const parsedDate = new Date(restoredAt);
+    const timeLabel = Number.isNaN(parsedDate.getTime())
+      ? ""
+      : parsedDate.toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+    DL.showToast(
+      timeLabel
+        ? `前回の作業内容（${timeLabel} 自動保存）を復元しました`
+        : "前回の作業内容を復元しました",
+    );
+  } else if (pendingCorruptDraftToast) {
+    pendingCorruptDraftToast = false;
+    DL.showToast(
+      "自動保存データの復元に失敗したため退避し、初期状態で開始しました",
+    );
   }
 })((window.DrawLeaf = window.DrawLeaf || {}));
