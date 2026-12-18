@@ -169,6 +169,17 @@
   });
 
   searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && useRegex && searchInput.value.trim()) {
+      const m = buildMatcher(searchInput.value.trim());
+      if (m && m.isInvalidRegex) {
+        e.preventDefault();
+        if (lastRegexToastQuery !== searchInput.value.trim()) {
+          lastRegexToastQuery = searchInput.value.trim();
+          DL.showToast("正規表現の構文を確認してください");
+        }
+        return;
+      }
+    }
     if (e.key === "Enter" && DL.matchedNodeIds.length > 0) {
       e.preventDefault();
       currentMatchIndex = e.shiftKey
@@ -188,14 +199,19 @@
     DL.performSearch("");
   };
 
+  let lastRegexToastQuery = "";
+
   function buildMatcher(query) {
     if (!query) return null;
     const flags = matchCase ? "" : "i";
     try {
-      if (useRegex) return new RegExp(query, flags);
+      if (useRegex) {
+        lastRegexToastQuery = "";
+        return new RegExp(query, flags);
+      }
       if (query.includes("*") || query.includes("?")) {
         const esc = query
-          .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+          .replace(/[.+^${}()|[\]\]/g, "\$&")
           .replace(/\*/g, ".*")
           .replace(/\?/g, ".");
         return new RegExp(esc, flags);
@@ -209,7 +225,7 @@
         },
       };
     } catch (e) {
-      return null;
+      return { isInvalidRegex: true };
     }
   }
 
@@ -244,9 +260,11 @@
 
     searchClearBtn.style.display = "inline";
     const matcher = buildMatcher(DL.currentSearchQuery);
-    if (!matcher) {
+    if (!matcher || matcher.isInvalidRegex) {
       searchCount.style.display = "inline";
-      searchCount.textContent = "エラー";
+      searchCount.textContent = "正規表現エラー";
+      DL.updateGraphHighlighting();
+      if (DL.currentViewMode === "matrix") DL.renderMatrixTable();
       return;
     }
 

@@ -854,15 +854,15 @@ main {
   color: var(--accent);
 }
 
-/* トースト通知 */
+/* トースト通知（モーダルより前面に表示） */
 #toast-msg {
-  position: absolute;
-  bottom: 70px;
+  position: fixed;
+  bottom: 28px;
   left: 50%;
   transform: translateX(-50%) translateY(10px);
   background: #0f172a;
   color: #ffffff;
-  padding: 7px 16px;
+  padding: 8px 18px;
   border-radius: 999px;
   font-size: 0.78rem;
   font-weight: 600;
@@ -870,13 +870,12 @@ main {
   opacity: 0;
   pointer-events: none;
   transition: all 0.2s ease;
-  z-index: 90;
+  z-index: 140;
 }
 #toast-msg.show {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
 }
-
 /* ============================================================
    CRUDマトリクス表スタイル
    ============================================================ */

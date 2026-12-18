@@ -201,12 +201,24 @@
     inspectorBody
       .querySelector("#btn-save-prop-insp")
       .addEventListener("click", () => {
-        const newName = inspectorBody.querySelector("#insp-name").value.trim();
-        if (!newName) return alert("フィールド名を入力してください");
+        const containerEl = inspectorBody.querySelector("#insp-container");
+        const nameEl = inspectorBody.querySelector("#insp-name");
+        const newContainer = containerEl.value.trim();
+        const newName = nameEl.value.trim();
+        containerEl.value = newContainer;
+        nameEl.value = newName;
+        if (!newContainer) {
+          DL.showToast("クラス名を入力してください");
+          setTimeout(() => containerEl.focus(), 20);
+          return;
+        }
+        if (!newName) {
+          DL.showToast("フィールド名を入力してください");
+          setTimeout(() => nameEl.focus(), 20);
+          return;
+        }
         DL.pushHistory();
-        node.container = inspectorBody
-          .querySelector("#insp-container")
-          .value.trim();
+        node.container = newContainer;
         node.name = newName;
         node.propertyType = inspectorBody
           .querySelector("#insp-proptype")
@@ -252,16 +264,48 @@
     inspectorBody
       .querySelector("#btn-save-method-insp")
       .addEventListener("click", () => {
-        const newName = inspectorBody.querySelector("#insp-name").value.trim();
-        if (!newName) return alert("メソッド名を入力してください");
+        const containerEl = inspectorBody.querySelector("#insp-container");
+        const nameEl = inspectorBody.querySelector("#insp-name");
+        const paramsEl = inspectorBody.querySelector("#insp-params");
+        const newContainer = containerEl.value.trim();
+        const newName = nameEl.value.trim();
+        const normalizedParamsRaw = paramsEl.value
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .join(", ");
+        containerEl.value = newContainer;
+        nameEl.value = newName;
+        paramsEl.value = normalizedParamsRaw;
+        if (!newContainer) {
+          DL.showToast("クラス名を入力してください");
+          setTimeout(() => containerEl.focus(), 20);
+          return;
+        }
+        if (!newName) {
+          DL.showToast("メソッド名を入力してください");
+          setTimeout(() => nameEl.focus(), 20);
+          return;
+        }
+        if (typeof DL.findDuplicateMethodNode === "function") {
+          const dup = DL.findDuplicateMethodNode(
+            newContainer,
+            newName,
+            normalizedParamsRaw,
+            node.id,
+          );
+          if (dup) {
+            DL.showToast(
+              "同じクラス名・メソッド名・引数のメソッドがすでに存在します",
+            );
+            setTimeout(() => nameEl.focus(), 20);
+            return;
+          }
+        }
         DL.pushHistory();
-        node.container = inspectorBody
-          .querySelector("#insp-container")
-          .value.trim();
+        node.container = newContainer;
         node.name = newName;
-        const params = DL.parseParametersInput(
-          inspectorBody.querySelector("#insp-params").value,
-        );
+        const params = DL.parseParametersInput(normalizedParamsRaw);
         if (params.length > 0) node.parameters = params;
         else delete node.parameters;
         node.layer = inspectorBody.querySelector("#insp-layer").value;
@@ -307,7 +351,13 @@
         const newName = inspectorBody
           .querySelector("#insp-tbl-name")
           .value.trim();
-        if (!newName) return alert("テーブル名を入力してください");
+        const nameEl = inspectorBody.querySelector("#insp-tbl-name");
+        nameEl.value = newName;
+        if (!newName) {
+          DL.showToast("テーブル名を入力してください");
+          setTimeout(() => nameEl.focus(), 20);
+          return;
+        }
         DL.pushHistory();
 
         entity.name = newName;
@@ -377,7 +427,13 @@
       .querySelector("#btn-save-ann-insp")
       .addEventListener("click", () => {
         const text = inspectorBody.querySelector("#insp-ann-text").value.trim();
-        if (!text) return alert("内容を入力してください");
+        const textEl = inspectorBody.querySelector("#insp-ann-text");
+        textEl.value = text;
+        if (!text) {
+          DL.showToast("内容を入力してください");
+          setTimeout(() => textEl.focus(), 20);
+          return;
+        }
         DL.pushHistory();
         ann.text = text;
         if (ann.kind === "callout") {

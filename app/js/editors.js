@@ -22,6 +22,72 @@
     return { x: 0, y: 0 };
   };
 
+  function notifyValidationError(message, focusEl) {
+    DL.showToast(message);
+    if (focusEl && typeof focusEl.focus === "function") {
+      setTimeout(() => focusEl.focus(), 20);
+    }
+    return false;
+  }
+
+  function normalizeParamItems(rawParams) {
+    if (!rawParams) return [];
+    const list = Array.isArray(rawParams)
+      ? rawParams.map((p) =>
+          typeof p === "string"
+            ? p
+            : [p.name, p.type].filter(Boolean).join(": "),
+        )
+      : String(rawParams).split(",");
+    return list
+      .map((s) => String(s).trim().replace(/\s+/g, " "))
+      .filter(Boolean);
+  }
+
+  function buildMethodSignature(containerName, methodName, rawParams) {
+    const c = String(containerName || "").trim();
+    const m = String(methodName || "").trim();
+    const params = normalizeParamItems(rawParams).join(",");
+    return `${c}::${m}::(${params})`;
+  }
+
+  function findDuplicateMethodNode(
+    containerName,
+    methodName,
+    rawParams,
+    excludeNodeId = null,
+  ) {
+    const targetSig = buildMethodSignature(
+      containerName,
+      methodName,
+      rawParams,
+    );
+    return (DL.docData.nodes || []).find((n) => {
+      if (n.kind === "property") return false;
+      if (excludeNodeId && n.id === excludeNodeId) return false;
+      const existingSig = buildMethodSignature(
+        n.container,
+        n.name,
+        n.parameters,
+      );
+      return existingSig === targetSig;
+    });
+  }
+
+  function focusExistingNodeWithToast(existingNode, labelText) {
+    modalMethod.classList.remove("active");
+    DL.pendingSpawnPos = null;
+    if (DL.visNodes.get(existingNode.id)) {
+      DL.visNodes.update({ id: existingNode.id, hidden: false });
+      DL.network.selectNodes([existingNode.id]);
+      DL.network.focus(existingNode.id, { scale: 1.0, animation: true });
+    }
+    if (typeof DL.showNodeInspector === "function") {
+      DL.showNodeInspector(existingNode.id);
+    }
+    DL.showToast(`同じ${labelText}がすでに存在するため選択しました`);
+  }
+
   function openModalWithFocus(modalEl, focusElId) {
     if (typeof DL.updateLayerSelects === "function") {
       DL.updateLayerSelects();
@@ -52,14 +118,42 @@
     .getElementById("btn-cancel-method")
     .addEventListener("click", () => closeSpawnModal(modalMethod));
   document.getElementById("btn-submit-method").addEventListener("click", () => {
-    const containerName = document
-      .getElementById("method-container")
-      .value.trim();
-    const methodName = document.getElementById("method-name").value.trim();
-    const rawParams = document.getElementById("method-params").value.trim();
+    const containerEl = document.getElementById("method-container");
+    const methodNameEl = document.getElementById("method-name");
+    const paramsEl = document.getElementById("method-params");
+    const containerName = containerEl.value.trim();
+    const methodName = methodNameEl.value.trim();
+    const rawParams = paramsEl.value
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join(", ");
     const layerId = document.getElementById("method-layer").value;
 
-    if (!methodName) return alert("メソッド名を入力してください");
+    containerEl.value = containerName;
+    methodNameEl.value = methodName;
+    paramsEl.value = rawParams;
+
+    if (!containerName) {
+      return notifyValidationError("クラス名を入力してください", containerEl);
+    }
+    if (!methodName) {
+      return notifyValidationError(
+        "メソッド名を入力してください",
+        methodNameEl,
+      );
+    }
+
+    const duplicate = findDuplicateMethodNode(
+      containerName,
+      methodName,
+      rawParams,
+    );
+    if (duplicate) {
+      focusExistingNodeWithToast(duplicate, "メソッド");
+      return;
+    }
+
     DL.pushHistory();
 
     const nodeId = DL.generateId("node");
@@ -99,19 +193,28 @@
   document
     .getElementById("btn-submit-property")
     .addEventListener("click", () => {
-      const containerName = document
-        .getElementById("property-container")
-        .value.trim();
-      const propertyName = document
-        .getElementById("property-name")
-        .value.trim();
-      const propertyType = document
-        .getElementById("property-type")
-        .value.trim();
+      const containerEl = document.getElementById("property-container");
+      const propertyNameEl = document.getElementById("property-name");
+      const propertyTypeEl = document.getElementById("property-type");
+      const containerName = containerEl.value.trim();
+      const propertyName = propertyNameEl.value.trim();
+      const propertyType = propertyTypeEl.value.trim();
       const visibility = document.getElementById("property-visibility").value;
       const layerId = document.getElementById("property-layer").value;
 
-      if (!propertyName) return alert("フィールド名を入力してください");
+      containerEl.value = containerName;
+      propertyNameEl.value = propertyName;
+      propertyTypeEl.value = propertyType;
+
+      if (!containerName) {
+        return notifyValidationError("クラス名を入力してください", containerEl);
+      }
+      if (!propertyName) {
+        return notifyValidationError(
+          "フィールド名を入力してください",
+          propertyNameEl,
+        );
+      }
       DL.pushHistory();
 
       const nodeId = DL.generateId("node");
@@ -154,7 +257,11 @@
       .value.trim()
       .split("\n");
 
-    if (!name) return alert("テーブル名を入力してください");
+    if (!name)
+      return notifyValidationError(
+        "テーブル名を入力してください",
+        document.getElementById("table-name"),
+      );
     DL.pushHistory();
 
     const entityId = DL.generateId("ent");
@@ -252,7 +359,11 @@
           ? document.getElementById("annotation-target").value
           : "";
 
-      if (!text) return alert("内容を入力してください");
+      if (!text)
+        return notifyValidationError(
+          "内容を入力してください",
+          document.getElementById("annotation-text"),
+        );
       DL.pushHistory();
 
       const annId = DL.generateId(kind);
@@ -385,7 +496,7 @@
     const toEntity = DL.docData.entities.find((e) => e.id === edgeData.to);
 
     if (!fromNode && !fromBranch) {
-      alert("エッジの始点はメソッドまたは分岐記号である必要があります。");
+      DL.showToast("エッジの始点はメソッドまたは分岐記号にしてください");
       callback(null);
       continueEdgeModeIfActive();
       return;
@@ -424,7 +535,7 @@
       return;
     }
 
-    alert("不正な接続先です。");
+    DL.showToast("不正な接続先です");
     callback(null);
     continueEdgeModeIfActive();
   };
@@ -462,7 +573,10 @@
       if (document.getElementById("prop-op-r").checked) ops.push("READ");
       if (document.getElementById("prop-op-u").checked) ops.push("UPDATE");
       if (ops.length === 0) {
-        return alert("少なくとも1つの操作を選択してください");
+        return notifyValidationError(
+          "参照または更新を1つ以上選択してください",
+          document.getElementById("prop-op-r"),
+        );
       }
 
       persistCrudEdge({
@@ -527,7 +641,10 @@
     if (document.getElementById("crud-op-u").checked) ops.push("UPDATE");
     if (document.getElementById("crud-op-d").checked) ops.push("DELETE");
     if (ops.length === 0) {
-      return alert("少なくとも1つの操作（C/R/U/D）を選択してください");
+      return notifyValidationError(
+        "CRUD操作（C/R/U/D）を1つ以上選択してください",
+        document.getElementById("crud-op-c"),
+      );
     }
 
     const selectedCols = Array.from(
@@ -568,4 +685,6 @@
       openCrudModal(fromMethod, ent, crudEdge);
     }
   };
+  DL.findDuplicateMethodNode = findDuplicateMethodNode;
+  DL.buildMethodSignature = buildMethodSignature;
 })((window.DrawLeaf = window.DrawLeaf || {}));
