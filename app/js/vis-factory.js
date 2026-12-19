@@ -113,6 +113,29 @@
       : "to";
   }
 
+  function hexToRgba(hex, alpha) {
+    if (!hex || typeof hex !== "string" || !hex.startsWith("#")) return hex;
+    let h = hex.slice(1);
+    if (h.length === 3)
+      h = h
+        .split("")
+        .map((c) => c + c)
+        .join("");
+    if (h.length !== 6) return hex;
+    const r = parseInt(h.slice(0, 2), 16);
+    const g = parseInt(h.slice(2, 4), 16);
+    const b = parseInt(h.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  function applyAliasMutedColor(color) {
+    return {
+      background: hexToRgba(color.background || "#f8fafc", 0.72),
+      border: hexToRgba(color.border || "#94a3b8", 0.75),
+      text: color.text || "#475569",
+    };
+  }
+
   DL.getNodeBaseColor = function (node) {
     if (node.color) return node.color;
     const layer = DL.docData.layers.find((l) => l.id === node.layer);
@@ -174,7 +197,10 @@
   };
 
   DL.createVisNodeConfig = function (node, pos) {
-    const c = DL.getNodeBaseColor(node);
+    const rawColor = DL.getNodeBaseColor(node);
+    const isAlias = Boolean(node.aliasOf);
+    const c = isAlias ? applyAliasMutedColor(rawColor) : rawColor;
+    const aliasBadge = isAlias ? "↪ [Alias] " : "";
     const isHidden = DL.hiddenLayerIds.has(node.layer);
 
     if (node.kind === "property") {
@@ -186,7 +212,7 @@
       const typeSuffix = node.propertyType ? `: ${node.propertyType}` : "";
       return buildBaseBoxConfig({
         id: node.id,
-        label: `${node.container ? node.container + "\n" : ""}${visPrefix}${node.name}${typeSuffix}`,
+        label: `${aliasBadge}${node.container ? node.container + "\n" : ""}${visPrefix}${node.name}${typeSuffix}`,
         pos,
         color: c,
         margin: 9,
@@ -207,7 +233,7 @@
     const paramsText = DL.formatParameters(node.parameters);
     return buildBaseBoxConfig({
       id: node.id,
-      label: `${node.container ? node.container + "\n" : ""}${node.name}(${paramsText})`,
+      label: `${aliasBadge}${node.container ? node.container + "\n" : ""}${node.name}(${paramsText})`,
       pos,
       color: c,
       margin: 11,
@@ -226,10 +252,13 @@
   };
 
   DL.createVisEntityConfig = function (ent, pos) {
-    const c = DL.getEntityBaseColor(ent);
+    const rawColor = DL.getEntityBaseColor(ent);
+    const isAlias = Boolean(ent.aliasOf);
+    const c = isAlias ? applyAliasMutedColor(rawColor) : rawColor;
+    const aliasBadge = isAlias ? "↪ [Alias] " : "";
     return buildBaseBoxConfig({
       id: ent.id,
-      label: `📊 ${ent.name}\n(${ent.logicalName || ent.name})\n[${(ent.columns || []).length} cols]`,
+      label: `${aliasBadge}📊 ${ent.name}\n(${ent.logicalName || ent.name})\n[${(ent.columns || []).length} cols]`,
       pos,
       color: c,
       margin: 12,

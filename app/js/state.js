@@ -166,6 +166,130 @@
     return null;
   };
 
+  /**
+   * エイリアス関連ヘルパー (Step 3)
+   * 対象: docData.nodes / docData.entities のみ
+   */
+  DL.getAliasCollectionById = function (id, doc) {
+    const target = doc || DL.docData;
+    if (!id || !target) return null;
+    if ((target.nodes || []).some((n) => n.id === id)) return "nodes";
+    if ((target.entities || []).some((e) => e.id === id)) return "entities";
+    return null;
+  };
+
+  DL.findElementById = function (id, doc) {
+    const target = doc || DL.docData;
+    if (!id || !target) return null;
+    const n = (target.nodes || []).find((x) => x.id === id);
+    if (n) return n;
+    const e = (target.entities || []).find((x) => x.id === id);
+    if (e) return e;
+    return null;
+  };
+
+  DL.resolveAliasTargetId = function (id, doc) {
+    const target = doc || DL.docData;
+    if (!id || !target) return id;
+    const visited = new Set();
+    let curId = id;
+    while (curId) {
+      if (visited.has(curId)) {
+        // 循環参照を検出した場合は最初の要素IDを返す
+        return id;
+      }
+      visited.add(curId);
+      const item = DL.findElementById(curId, target);
+      if (!item || !item.aliasOf) return curId;
+      const next = DL.findElementById(item.aliasOf, target);
+      if (!next) return curId;
+      curId = item.aliasOf;
+    }
+    return id;
+  };
+
+  DL.getAliasesOf = function (canonicalId, doc) {
+    const target = doc || DL.docData;
+    if (!canonicalId || !target) return [];
+    const results = [];
+    (target.nodes || []).forEach((n) => {
+      if (n.aliasOf === canonicalId) results.push(n);
+    });
+    (target.entities || []).forEach((e) => {
+      if (e.aliasOf === canonicalId) results.push(e);
+    });
+    return results;
+  };
+
+  DL.getAliasGroupIds = function (id, doc) {
+    const target = doc || DL.docData;
+    if (!id || !target) return new Set();
+    const canonicalId = DL.resolveAliasTargetId(id, target);
+    const group = new Set([canonicalId]);
+    DL.getAliasesOf(canonicalId, target).forEach((a) => group.add(a.id));
+    return group;
+  };
+
+  DL.normalizeAliases = function (doc) {
+    const target = doc || DL.docData;
+    if (!target) return target;
+    const allItems = [
+      ...(Array.isArray(target.nodes) ? target.nodes : []),
+      ...(Array.isArray(target.entities) ? target.entities : []),
+    ];
+    const byId = new Map(allItems.map((item) => [item.id, item]));
+
+    allItems.forEach((item) => {
+      if (!item.aliasOf) {
+        delete item.aliasOf;
+        return;
+      }
+      // 自己参照の除去
+      if (item.aliasOf === item.id) {
+        delete item.aliasOf;
+        return;
+      }
+      // 存在しない参照先の除去
+      if (!byId.has(item.aliasOf)) {
+        delete item.aliasOf;
+        return;
+      }
+      // 異種コレクション間の参照は禁止 (nodes <-> entities)
+      const selfIsNode = (target.nodes || []).some((n) => n.id === item.id);
+      const tgtIsNode = (target.nodes || []).some((n) => n.id === item.aliasOf);
+      if (selfIsNode !== tgtIsNode) {
+        delete item.aliasOf;
+        return;
+      }
+      // 多段チェーンのフラット化 & 循環検出
+      const visited = new Set([item.id]);
+      let cur = item.aliasOf;
+      let cycle = false;
+      while (cur) {
+        if (visited.has(cur)) {
+          cycle = true;
+          break;
+        }
+        visited.add(cur);
+        const nextItem = byId.get(cur);
+        if (!nextItem || !nextItem.aliasOf || !byId.has(nextItem.aliasOf)) {
+          break;
+        }
+        cur = nextItem.aliasOf;
+      }
+      if (cycle || !cur || cur === item.id) {
+        delete item.aliasOf;
+      } else {
+        item.aliasOf = cur;
+      }
+    });
+    return target;
+  };
+
+  DL.normalizeLoadedDocData = function (doc) {
+    return DL.normalizeAliases(doc);
+  };
+
   DL.markDirty = function (dirty = true) {
     DL.isDirty = dirty;
     const dot = document.getElementById("dirty-dot");
@@ -192,7 +316,7 @@
     if (DL.undoStack.length === 0) return;
     if (typeof DL.syncAllPositions === "function") DL.syncAllPositions();
     DL.redoStack.push(JSON.stringify(DL.docData));
-    DL.docData = JSON.parse(DL.undoStack.pop());
+    DL.docData = DL.normalizeAliases(JSON.parse(DL.undoStack.pop()));
     if (typeof DL.renderFromData === "function") DL.renderFromData(false);
     DL.updateUndoRedoButtons();
     DL.markDirty(true);
@@ -203,7 +327,7 @@
     if (DL.redoStack.length === 0) return;
     if (typeof DL.syncAllPositions === "function") DL.syncAllPositions();
     DL.undoStack.push(JSON.stringify(DL.docData));
-    DL.docData = JSON.parse(DL.redoStack.pop());
+    DL.docData = DL.normalizeAliases(JSON.parse(DL.redoStack.pop()));
     if (typeof DL.renderFromData === "function") DL.renderFromData(false);
     DL.updateUndoRedoButtons();
     DL.markDirty(true);

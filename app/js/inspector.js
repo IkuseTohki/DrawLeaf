@@ -167,6 +167,54 @@
     }
   }
 
+  function renderAliasControlUI(item, collectionName) {
+    const wrap = document.createElement("div");
+    wrap.className = "info-group";
+    wrap.style.borderTop = "1px solid var(--border)";
+    wrap.style.paddingTop = "10px";
+
+    const canonicalId =
+      item.aliasOf && typeof DL.resolveAliasTargetId === "function"
+        ? DL.resolveAliasTargetId(item.id)
+        : item.aliasOf || null;
+    const canonicalItem =
+      canonicalId && typeof DL.findElementById === "function"
+        ? DL.findElementById(canonicalId)
+        : null;
+    const aliases =
+      !item.aliasOf && typeof DL.getAliasesOf === "function"
+        ? DL.getAliasesOf(item.id)
+        : [];
+
+    if (item.aliasOf && canonicalId) {
+      const targetLabel = canonicalItem
+        ? collectionName === "entities"
+          ? `${canonicalItem.name}${canonicalItem.logicalName ? " (" + canonicalItem.logicalName + ")" : ""}`
+          : `${canonicalItem.container ? canonicalItem.container + "." : ""}${canonicalItem.name}`
+        : canonicalId;
+
+      wrap.innerHTML = `
+        <span class="info-label">↪ エイリアス元 (固定)</span>
+        <div class="info-value">${DL.escapeHtml(targetLabel)}</div>
+        <button class="btn" id="btn-jump-alias-canonical" style="align-self:flex-start; margin-top:4px; font-size:0.74rem;">↗ 元要素へジャンプ</button>
+      `;
+      const jumpBtn = wrap.querySelector("#btn-jump-alias-canonical");
+      if (jumpBtn) {
+        jumpBtn.addEventListener("click", () => {
+          if (typeof DL.jumpToElement === "function") {
+            DL.jumpToElement(canonicalId, { sourceId: item.id });
+          }
+        });
+      }
+    } else {
+      wrap.innerHTML = `
+        <span class="info-label">↪ エイリアス状態</span>
+        <div class="info-value">${aliases.length > 0 ? `元要素 (canonical) / エイリアス ${aliases.length}件` : "元要素 (canonical)"}</div>
+      `;
+    }
+    return wrap;
+  }
+
   function renderColorPaletteUI(targetItem, defaultLabel) {
     const wrap = document.createElement("div");
     wrap.className = "info-group";
@@ -325,6 +373,7 @@
         DL.renderLayerDrawer();
         DL.showToast("プロパティを更新しました");
       });
+    inspectorBody.appendChild(renderAliasControlUI(node, "nodes"));
     inspectorBody.appendChild(renderColorPaletteUI(node, "レイヤー色"));
   }
 
@@ -410,6 +459,7 @@
         DL.renderLayerDrawer();
         DL.showToast("メソッドを更新しました");
       });
+    inspectorBody.appendChild(renderAliasControlUI(node, "nodes"));
     inspectorBody.appendChild(renderColorPaletteUI(node, "レイヤー色"));
   }
 
@@ -481,6 +531,7 @@
         DL.visNodes.update({ id: entity.id, label: cfg.label });
         DL.showToast("テーブルを更新しました");
       });
+    inspectorBody.appendChild(renderAliasControlUI(entity, "entities"));
     inspectorBody.appendChild(renderColorPaletteUI(entity, "既定色"));
   }
 

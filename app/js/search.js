@@ -66,22 +66,55 @@
       return;
     }
 
-    DL.focusCenterNodeId = centerId;
-    focusedNodeSet.add(centerId);
+    const canonicalCenter =
+      typeof DL.resolveAliasTargetId === "function"
+        ? DL.resolveAliasTargetId(centerId)
+        : centerId;
+    const centerGroup =
+      typeof DL.getAliasGroupIds === "function"
+        ? DL.getAliasGroupIds(canonicalCenter)
+        : new Set([centerId]);
+
+    DL.focusCenterNodeId = canonicalCenter;
+    centerGroup.forEach((id) => focusedNodeSet.add(id));
+
+    const addGroup = (id) => {
+      if (typeof DL.getAliasGroupIds === "function") {
+        DL.getAliasGroupIds(id).forEach((gid) => focusedNodeSet.add(gid));
+      } else {
+        focusedNodeSet.add(id);
+      }
+    };
 
     (DL.docData.callEdges || []).forEach((edge) => {
-      if (edge.fromNodeId === centerId || edge.toNodeId === centerId) {
+      const fromC =
+        typeof DL.resolveAliasTargetId === "function"
+          ? DL.resolveAliasTargetId(edge.fromNodeId)
+          : edge.fromNodeId;
+      const toC =
+        typeof DL.resolveAliasTargetId === "function"
+          ? DL.resolveAliasTargetId(edge.toNodeId)
+          : edge.toNodeId;
+      if (fromC === canonicalCenter || toC === canonicalCenter) {
         focusedEdgeSet.add(edge.id);
-        focusedNodeSet.add(edge.fromNodeId);
-        focusedNodeSet.add(edge.toNodeId);
+        addGroup(edge.fromNodeId);
+        addGroup(edge.toNodeId);
       }
     });
 
     (DL.docData.crudEdges || []).forEach((edge) => {
-      if (edge.nodeId === centerId || edge.entityId === centerId) {
+      const nodeC =
+        typeof DL.resolveAliasTargetId === "function"
+          ? DL.resolveAliasTargetId(edge.nodeId)
+          : edge.nodeId;
+      const entC =
+        typeof DL.resolveAliasTargetId === "function"
+          ? DL.resolveAliasTargetId(edge.entityId)
+          : edge.entityId;
+      if (nodeC === canonicalCenter || entC === canonicalCenter) {
         focusedEdgeSet.add(edge.id);
-        focusedNodeSet.add(edge.nodeId);
-        focusedNodeSet.add(edge.entityId);
+        addGroup(edge.nodeId);
+        addGroup(edge.entityId);
       }
     });
 
@@ -340,7 +373,7 @@
             id: n.id,
             kind: "property",
             title: `${n.container ? n.container + "." : ""}${n.name}`,
-            sub: `プロパティ | ${layerName}`,
+            sub: `プロパティ | ${layerName}${n.aliasOf ? " | ↪ Alias" : ""}`,
             reason,
           });
           DL.matchedNodeIds.push(n.id);
@@ -359,7 +392,7 @@
             id: n.id,
             kind: "method",
             title: `${n.container ? n.container + "." : ""}${n.name}(${pStr})`,
-            sub: `メソッド | ${layerName}`,
+            sub: `メソッド | ${layerName}${n.aliasOf ? " | ↪ Alias" : ""}`,
             reason,
           });
           DL.matchedNodeIds.push(n.id);
@@ -384,7 +417,7 @@
           id: ent.id,
           kind: "table",
           title: `📊 ${ent.name}`,
-          sub: ent.logicalName || "Table",
+          sub: `${ent.logicalName || "Table"}${ent.aliasOf ? " | ↪ Alias" : ""}`,
           reason,
         });
         DL.matchedNodeIds.push(ent.id);
@@ -641,12 +674,26 @@
     }
 
     const pathState = pathResult || DL.pathState || {};
-    const pathNodeSet = new Set(
-      isPath && !pathState.unreachable ? pathState.nodeIds || [] : [],
-    );
-    const endpointIds = new Set(
-      isPath ? [pathState.startId, pathState.endId].filter(Boolean) : [],
-    );
+    const pathNodeSet = new Set();
+    if (isPath && !pathState.unreachable) {
+      (pathState.nodeIds || []).forEach((pid) => {
+        if (typeof DL.getAliasGroupIds === "function") {
+          DL.getAliasGroupIds(pid).forEach((gid) => pathNodeSet.add(gid));
+        } else {
+          pathNodeSet.add(pid);
+        }
+      });
+    }
+    const endpointIds = new Set();
+    if (isPath) {
+      [pathState.startId, pathState.endId].filter(Boolean).forEach((eid) => {
+        if (typeof DL.getAliasGroupIds === "function") {
+          DL.getAliasGroupIds(eid).forEach((gid) => endpointIds.add(gid));
+        } else {
+          endpointIds.add(eid);
+        }
+      });
+    }
 
     const applyHighlight = (id, baseCfg, defaultHidden) => {
       const baseFont = baseCfg.font || { color: "#0f172a" };

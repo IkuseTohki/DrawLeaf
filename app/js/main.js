@@ -423,6 +423,18 @@
     if (hitNodeId) {
       DL.network.selectNodes([hitNodeId]);
       DL.showNodeInspector(hitNodeId);
+
+      const hitNode = (DL.docData.nodes || []).find((n) => n.id === hitNodeId);
+      const hitEnt = (DL.docData.entities || []).find(
+        (e) => e.id === hitNodeId,
+      );
+      const hitAliasTarget =
+        (hitNode && hitNode.aliasOf) || (hitEnt && hitEnt.aliasOf) || null;
+      const hitPortal = (DL.docData.annotations || []).find(
+        (a) => a.id === hitNodeId && a.kind === "portal",
+      );
+
+      // Group 1: 接続・フォーカス・経路
       addCtxItem("🔗 ここから接続", () => DL.toggleEdgeMode(true));
       if (!DL.currentSearchQuery && typeof DL.setFocusMode === "function") {
         const isCurrentFocus =
@@ -444,9 +456,9 @@
           DL.setPathEndpoint("end", hitNodeId),
         );
       }
-      const hitPortal = (DL.docData.annotations || []).find(
-        (a) => a.id === hitNodeId && a.kind === "portal",
-      );
+
+      // Group 2: 参照ジャンプ（ポータル / エイリアス元）
+      let hasJumpGroup = false;
       if (hitPortal) {
         const peer =
           typeof DL.findPortalPeer === "function"
@@ -454,13 +466,41 @@
             : null;
         const destId = peer ? peer.id : hitPortal.peerId || hitPortal.targetId;
         if (destId) {
+          addCtxSep();
+          hasJumpGroup = true;
           addCtxItem("🌀 ペア側へジャンプ", () =>
             DL.jumpToElement(destId, { sourceId: hitPortal.id }),
           );
         }
+      }
+      if (hitAliasTarget) {
+        const canonicalId =
+          typeof DL.resolveAliasTargetId === "function"
+            ? DL.resolveAliasTargetId(hitNodeId)
+            : hitAliasTarget;
+        if (!hasJumpGroup) {
+          addCtxSep();
+          hasJumpGroup = true;
+        }
+        addCtxItem("↗ 元要素へジャンプ", () =>
+          DL.jumpToElement(canonicalId, { sourceId: hitNodeId }),
+        );
+      }
+
+      // Group 3: 複製・エイリアス作成
+      addCtxSep();
+      if (hitPortal) {
+        addCtxItem("📋 ノードを複製", () => duplicateNode(hitNodeId));
       } else {
         addCtxItem("📋 ノードを複製", () => duplicateNode(hitNodeId));
+        if (hitNode || hitEnt) {
+          addCtxItem("↪ この要素のエイリアスを作成", () =>
+            createAliasNode(hitNodeId),
+          );
+        }
       }
+
+      // Group 4: 削除
       addCtxSep();
       addCtxItem("🗑 削除 (Del)", () => DL.deleteSelectedElements(), true);
     } else if (hitEdgeId) {
@@ -470,6 +510,7 @@
         addCtxItem("⚙ CRUD / 操作設定を編集", () =>
           DL.openCrudEditorById(hitEdgeId),
         );
+        addCtxSep();
       }
       addCtxItem(
         "🗑 エッジを削除 (Del)",
@@ -477,6 +518,7 @@
         true,
       );
     } else {
+      // Group 1: 新規作成
       addCtxItem("＋ ここにメソッドを追加", () => {
         DL.pendingSpawnPos = {
           x: Math.round(canvasPos.x),
@@ -505,6 +547,8 @@
         };
         DL.openAnnotationModal("note");
       });
+
+      // Group 2: ビュー操作
       addCtxSep();
       addCtxItem("📐 自動階層整列", () => btnAutoLayout.click());
       addCtxItem("⊡ 全体を画面に収める", () =>
@@ -535,6 +579,39 @@
   document.addEventListener("click", () =>
     contextMenu.classList.remove("open"),
   );
+
+  function createAliasNode(sourceId) {
+    const srcNode = (DL.docData.nodes || []).find((n) => n.id === sourceId);
+    const srcEnt = (DL.docData.entities || []).find((e) => e.id === sourceId);
+    if (!srcNode && !srcEnt) return;
+    const canonicalId =
+      typeof DL.resolveAliasTargetId === "function"
+        ? DL.resolveAliasTargetId(sourceId)
+        : sourceId;
+    const srcPos = DL.docData.layout.positions[sourceId] || { x: 0, y: 0 };
+    const newPos = { x: srcPos.x + 50, y: srcPos.y + 50 };
+
+    DL.pushHistory();
+    if (srcNode) {
+      const clone = structuredClone(srcNode);
+      clone.id = DL.generateId("node");
+      clone.aliasOf = canonicalId;
+      DL.docData.nodes.push(clone);
+      DL.docData.layout.positions[clone.id] = newPos;
+      DL.visNodes.add(DL.createVisNodeConfig(clone, newPos));
+    } else if (srcEnt) {
+      const clone = structuredClone(srcEnt);
+      clone.id = DL.generateId("ent");
+      clone.aliasOf = canonicalId;
+      DL.docData.entities.push(clone);
+      DL.docData.layout.positions[clone.id] = newPos;
+      DL.visNodes.add(DL.createVisEntityConfig(clone, newPos));
+    }
+    if (typeof DL.normalizeAliases === "function") {
+      DL.normalizeAliases(DL.docData);
+    }
+    DL.showToast("エイリアスを作成しました");
+  }
 
   function duplicateNode(sourceId) {
     const srcNode = DL.docData.nodes.find((n) => n.id === sourceId);
@@ -597,6 +674,24 @@
       portalIdsToConfirm.forEach((pid) => {
         if (!selectedNodes.includes(pid)) selectedNodes.push(pid);
       });
+    }
+
+    const aliasIdsToCascade = new Set();
+    if (typeof DL.getAliasesOf === "function") {
+      selectedNodes.forEach((id) => {
+        DL.getAliasesOf(id).forEach((aliasItem) => {
+          if (!selectedNodes.includes(aliasItem.id)) {
+            aliasIdsToCascade.add(aliasItem.id);
+          }
+        });
+      });
+    }
+    if (aliasIdsToCascade.size > 0) {
+      const okAlias = confirm(
+        `選択中の要素には ${aliasIdsToCascade.size} 件のエイリアスが紐づいています。\nエイリアスおよび関連エッジも一緒に削除（カスケード削除）しますか？`,
+      );
+      if (!okAlias) return;
+      aliasIdsToCascade.forEach((aid) => selectedNodes.push(aid));
     }
 
     DL.pushHistory();

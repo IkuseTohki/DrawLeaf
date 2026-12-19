@@ -39,10 +39,16 @@
 
   function buildAdjacency() {
     const adj = new Map();
+    const canon = (id) =>
+      typeof DL.resolveAliasTargetId === "function"
+        ? DL.resolveAliasTargetId(id)
+        : id;
     const addEdge = (from, to, edgeId) => {
-      if (!from || !to) return;
-      if (!adj.has(from)) adj.set(from, []);
-      adj.get(from).push({ to, edgeId });
+      const f = canon(from);
+      const t = canon(to);
+      if (!f || !t) return;
+      if (!adj.has(f)) adj.set(f, []);
+      adj.get(f).push({ to: t, edgeId });
     };
 
     (DL.docData.callEdges || []).forEach((e) =>
@@ -61,9 +67,19 @@
 
   DL.findShortestDirectedPath = function (startId, endId) {
     if (!startId || !endId) return null;
-    if (startId === endId) {
-      return { nodeIds: [startId], edgeIds: [] };
+    const cStart =
+      typeof DL.resolveAliasTargetId === "function"
+        ? DL.resolveAliasTargetId(startId)
+        : startId;
+    const cEnd =
+      typeof DL.resolveAliasTargetId === "function"
+        ? DL.resolveAliasTargetId(endId)
+        : endId;
+    if (cStart === cEnd) {
+      return { nodeIds: [cStart], edgeIds: [] };
     }
+    startId = cStart;
+    endId = cEnd;
 
     const adj = buildAdjacency();
     const queue = [startId];
