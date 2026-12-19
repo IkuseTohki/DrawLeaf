@@ -296,7 +296,12 @@
     const targetSelect = document.getElementById("annotation-target");
 
     textEl.value = "";
-    if (kind === "callout") {
+    if (kind === "portal") {
+      titleEl.textContent = "🌀 双方向ポータルペアの追加 (2つ作成)";
+      labelEl.textContent = "ペア名称 / ラベル (任意)";
+      textEl.placeholder = "例: 決済フロー連携";
+      targetGroup.style.display = "none";
+    } else if (kind === "callout") {
       titleEl.textContent = "💬 吹き出し (Callout) の追加";
       labelEl.textContent = "吹き出しコメント";
       textEl.placeholder = "例: トランザクション境界に注意";
@@ -346,6 +351,9 @@
     .getElementById("btn-dock-branch")
     .addEventListener("click", () => DL.openAnnotationModal("branch"));
   document
+    .getElementById("btn-dock-portal")
+    .addEventListener("click", () => DL.openAnnotationModal("portal"));
+  document
     .getElementById("btn-cancel-annotation")
     .addEventListener("click", () => closeSpawnModal(modalAnnotation));
 
@@ -359,12 +367,46 @@
           ? document.getElementById("annotation-target").value
           : "";
 
-      if (!text)
+      if (kind !== "portal" && !text)
         return notifyValidationError(
           "内容を入力してください",
           document.getElementById("annotation-text"),
         );
       DL.pushHistory();
+      if (kind === "portal") {
+        const pairId = DL.generateId("pair");
+        const idA = DL.generateId("portal");
+        const idB = DL.generateId("portal");
+        const base = text || "Portal";
+        const portalA = {
+          id: idA,
+          kind: "portal",
+          text: `${base} (A)`,
+          pairId,
+          peerId: idB,
+          targetId: idB,
+        };
+        const portalB = {
+          id: idB,
+          kind: "portal",
+          text: `${base} (B)`,
+          pairId,
+          peerId: idA,
+          targetId: idA,
+        };
+        DL.docData.annotations.push(portalA, portalB);
+        const posA = DL.getNextPosition();
+        const posB = { x: posA.x + 260, y: posA.y };
+        DL.docData.layout.positions[idA] = posA;
+        DL.docData.layout.positions[idB] = posB;
+        DL.visNodes.add(DL.createVisAnnotationConfig(portalA, posA));
+        DL.visNodes.add(DL.createVisAnnotationConfig(portalB, posB));
+        modalAnnotation.classList.remove("active");
+        DL.network.selectNodes([idA, idB]);
+        DL.network.focus(idA, { scale: 1.0, animation: true });
+        DL.showToast("双方向ポータルペア（2つ）を作成しました");
+        return;
+      }
 
       const annId = DL.generateId(kind);
       const newAnn = { id: annId, kind, text };
@@ -489,13 +531,19 @@
     const fromBranch = DL.docData.annotations.find(
       (a) => a.id === edgeData.from && a.kind === "branch",
     );
+    const fromPortal = DL.docData.annotations.find(
+      (a) => a.id === edgeData.from && a.kind === "portal",
+    );
     const toNode = DL.docData.nodes.find((n) => n.id === edgeData.to);
     const toBranch = DL.docData.annotations.find(
       (a) => a.id === edgeData.to && a.kind === "branch",
     );
+    const toPortal = DL.docData.annotations.find(
+      (a) => a.id === edgeData.to && a.kind === "portal",
+    );
     const toEntity = DL.docData.entities.find((e) => e.id === edgeData.to);
 
-    if (!fromNode && !fromBranch) {
+    if (!fromNode && !fromBranch && !fromPortal) {
       DL.showToast("エッジの始点はメソッドまたは分岐記号にしてください");
       callback(null);
       continueEdgeModeIfActive();
@@ -510,10 +558,10 @@
       return;
     }
 
-    if ((toNode && toNode.kind !== "property") || toBranch) {
+    if ((toNode && toNode.kind !== "property") || toBranch || toPortal) {
       DL.pushHistory();
-      const fromId = fromNode ? fromNode.id : fromBranch.id;
-      const toId = toNode ? toNode.id : toBranch.id;
+      const fromId = (fromNode || fromBranch || fromPortal).id;
+      const toId = (toNode || toBranch || toPortal).id;
       const newEdge = {
         id: DL.generateId("call"),
         fromNodeId: fromId,

@@ -402,8 +402,14 @@
       note: "📝 メモ編集",
       callout: "💬 吹き出し編集",
       branch: "◇ 分岐記号編集",
+      portal: "🌀 双方向ポータル編集",
     };
     inspectorTitle.textContent = titles[ann.kind] || "付属アイテム";
+    const peer =
+      ann.kind === "portal" && typeof DL.findPortalPeer === "function"
+        ? DL.findPortalPeer(ann)
+        : null;
+    const peerId = peer ? peer.id : ann.peerId || ann.targetId;
     const targetOpts = [
       `<option value="">(なし - 単独配置)</option>`,
       ...DL.docData.nodes.map(
@@ -419,6 +425,7 @@
     inspectorBody.innerHTML = `
       <div class="info-group"><span class="info-label">${ann.kind === "branch" ? "分岐条件式" : "テキスト"}</span><textarea class="insp-textarea" id="insp-ann-text" rows="3"></textarea></div>
       ${ann.kind === "callout" ? `<div class="info-group"><span class="info-label">紐付け先ノード</span><select class="insp-select" id="insp-ann-target">${targetOpts}</select></div>` : ""}
+      ${ann.kind === "portal" ? `<div class="info-group"><span class="info-label">リンク先ペア</span><div class="info-value">${DL.escapeHtml(peer ? peer.text || peer.id : peerId || "未連携")}</div></div>` : ""}
       <button class="btn btn-primary" id="btn-save-ann-insp" style="align-self:flex-start;">変更を反映</button>
     `;
     inspectorBody.querySelector("#insp-ann-text").value = ann.text || "";
@@ -457,6 +464,20 @@
         DL.showToast("付属アイテムを更新しました");
       });
     inspectorBody.appendChild(renderColorPaletteUI(ann, "標準色"));
+    if (ann.kind === "portal") {
+      const jumpWrap = document.createElement("div");
+      jumpWrap.style.borderTop = "1px solid var(--border)";
+      jumpWrap.style.paddingTop = "10px";
+      jumpWrap.style.display = "flex";
+      jumpWrap.innerHTML = `<button class="btn btn-primary" id="btn-jump-portal-target" ${peerId ? "" : "disabled"} style="width:100%; justify-content:center;">ペア側へジャンプ</button>`;
+      const jumpBtn = jumpWrap.querySelector("#btn-jump-portal-target");
+      jumpBtn.addEventListener("click", () => {
+        if (typeof DL.jumpToElement === "function" && peerId) {
+          DL.jumpToElement(peerId, { sourceId: ann.id });
+        }
+      });
+      inspectorBody.appendChild(jumpWrap);
+    }
   }
 
   DL.showNodeInspector = function (nodeId) {

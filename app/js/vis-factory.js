@@ -246,6 +246,25 @@
 
   DL.createVisAnnotationConfig = function (ann, pos) {
     const c = DL.getAnnotationBaseColor(ann);
+    if (ann.kind === "portal") {
+      return buildBaseBoxConfig({
+        id: ann.id,
+        label: `🌀 ${ann.text || "Portal"}`,
+        pos,
+        color: c,
+        margin: 10,
+        borderWidth: 2,
+        borderRadius: 16,
+        borderDashes: [6, 3],
+        font: {
+          face: CODE_FONT_FAMILY,
+          size: 12,
+          color: c.text || "#4c1d95",
+          bold: true,
+          align: "left",
+        },
+      });
+    }
     if (ann.kind === "branch") {
       return {
         id: ann.id,

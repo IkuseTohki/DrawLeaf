@@ -94,6 +94,7 @@
     note: { background: "#fef9c3", border: "#eab308", text: "#713f12" },
     callout: { background: "#e0f2fe", border: "#0284c9", text: "#0c4a6e" },
     branch: { background: "#fef3c7", border: "#d97706", text: "#78350f" },
+    portal: { background: "#ede9fe", border: "#7c3aed", text: "#4c1d95" },
   };
 
   DL.docData = {
@@ -141,6 +142,29 @@
   DL.MAX_HISTORY = 40;
   DL.undoStack = [];
   DL.redoStack = [];
+
+  DL.jumpHistory = [];
+  DL.MAX_JUMP_HISTORY = 15;
+  DL.pushJumpHistory = function (snapshot) {
+    if (!snapshot) return;
+    DL.jumpHistory.push(snapshot);
+    if (DL.jumpHistory.length > DL.MAX_JUMP_HISTORY) DL.jumpHistory.shift();
+  };
+  DL.findPortalPeer = function (portal) {
+    if (!portal || portal.kind !== "portal") return null;
+    const list = DL.docData.annotations || [];
+    if (portal.peerId) {
+      const byPeer = list.find((a) => a.id === portal.peerId);
+      if (byPeer) return byPeer;
+    }
+    if (portal.pairId) {
+      const byPair = list.find(
+        (a) => a.id !== portal.id && a.pairId === portal.pairId,
+      );
+      if (byPair) return byPair;
+    }
+    return null;
+  };
 
   DL.markDirty = function (dirty = true) {
     DL.isDirty = dirty;
