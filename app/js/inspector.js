@@ -1,5 +1,5 @@
 /**
- * 右上フローティングインスペクター (直接編集・複数選択・カラーパレット)
+ * 右上フローティングインスペクター (直接編集・複数選択・カラーパレット・左右スライド切替)
  */
 (function (DL) {
   "use strict";
@@ -7,6 +7,14 @@
   const floatingInspector = document.getElementById("floating-inspector");
   const inspectorTitle = document.getElementById("inspector-title");
   const inspectorBody = document.getElementById("inspector-body");
+  const carouselViewport = document.getElementById(
+    "inspector-carousel-viewport",
+  );
+  const btnSlidePrev = document.getElementById("btn-inspector-slide-prev");
+  const btnSlideNext = document.getElementById("btn-inspector-slide-next");
+
+  let activeSlide = "main"; // "main" | "path"
+  let mainTitleText = "📝 プロパティ";
 
   const BRANCH_OPTIONS = [
     { value: "none", label: "なし (通常実行)" },
@@ -35,9 +43,66 @@
       .join("");
   }
 
+  DL.syncInspectorButtons = function () {
+    if (btnSlidePrev) {
+      btnSlidePrev.style.display =
+        activeSlide === "main" ? "inline-flex" : "none";
+      btnSlidePrev.title = "パス探索パネルへ切り替え";
+    }
+    if (btnSlideNext) {
+      btnSlideNext.style.display =
+        activeSlide === "path" ? "inline-flex" : "none";
+      btnSlideNext.title = "プロパティパネルへ切り替え";
+    }
+  };
+
+  function syncSlideButtons() {
+    DL.syncInspectorButtons();
+  }
+
+  DL.syncInspectorCarouselHeight = function () {
+    if (!carouselViewport) return;
+    const activeSlideEl =
+      activeSlide === "path"
+        ? document.getElementById("inspector-slide-path")
+        : document.getElementById("inspector-slide-main");
+    if (!activeSlideEl) return;
+    requestAnimationFrame(() => {
+      const h = Math.min(activeSlideEl.scrollHeight, window.innerHeight - 175);
+      carouselViewport.style.height = `${Math.max(h, 120)}px`;
+    });
+  };
+
+  DL.setInspectorSlide = function (slideName) {
+    activeSlide = slideName === "path" ? "path" : "main";
+    floatingInspector.classList.toggle("slide-path", activeSlide === "path");
+    if (activeSlide === "path") {
+      inspectorTitle.textContent = "🧭 2点間パス探索";
+      if (typeof DL.renderPathPanel === "function") {
+        DL.renderPathPanel();
+      }
+    } else {
+      inspectorTitle.textContent = mainTitleText;
+    }
+    syncSlideButtons();
+    DL.syncInspectorCarouselHeight();
+  };
+
+  if (btnSlidePrev) {
+    btnSlidePrev.addEventListener("click", () => DL.setInspectorSlide("path"));
+  }
+  if (btnSlideNext) {
+    btnSlideNext.addEventListener("click", () => DL.setInspectorSlide("main"));
+  }
+
   DL.showInspectorContainer = function (titleText) {
     floatingInspector.classList.add("visible");
-    inspectorTitle.textContent = titleText;
+    if (activeSlide === "main") {
+      mainTitleText = titleText;
+      inspectorTitle.textContent = titleText;
+    }
+    syncSlideButtons();
+    DL.syncInspectorCarouselHeight();
   };
 
   DL.getInspectorBody = function () {
@@ -45,8 +110,11 @@
   };
 
   DL.hideInspector = function () {
-    floatingInspector.classList.remove("visible");
+    activeSlide = "main";
+    floatingInspector.classList.remove("visible", "slide-path");
     inspectorBody.innerHTML = "";
+    if (carouselViewport) carouselViewport.style.height = "";
+    syncSlideButtons();
   };
 
   document
@@ -55,6 +123,20 @@
       DL.network.unselectAll();
       if (DL.currentSearchQuery && typeof DL.clearSearch === "function") {
         DL.clearSearch();
+      }
+      if (typeof DL.resetPathEndpointsAndState === "function") {
+        DL.resetPathEndpointsAndState();
+      }
+      if (
+        DL.focusModeActive &&
+        DL.focusSubMode === "path" &&
+        typeof DL.clearPathFocusMode === "function"
+      ) {
+        DL.clearPathFocusMode();
+        return;
+      }
+      if (typeof DL.setFocusMode === "function" && DL.focusModeActive) {
+        DL.setFocusMode(false);
       }
       DL.hideInspector();
     });
@@ -125,7 +207,8 @@
   }
 
   DL.showMultiNodeInspector = function (nodeIds) {
-    DL.showInspectorContainer(`📦 複数選択 (${nodeIds.length}件)`);
+    mainTitleText = `📦 複数選択 (${nodeIds.length}件)`;
+    DL.showInspectorContainer(mainTitleText);
     inspectorBody.innerHTML = `
       <div class="info-group">
         <span class="info-label">一括カラー変更</span>
@@ -169,10 +252,12 @@
     inspectorBody
       .querySelector("#btn-multi-delete")
       .addEventListener("click", () => DL.deleteSelectedElements());
+    DL.syncInspectorCarouselHeight();
   };
 
   function renderPropertyEditor(node, layerOpts) {
-    inspectorTitle.textContent = "🏷️ プロパティ編集";
+    mainTitleText = "🏷️ プロパティ編集";
+    if (activeSlide === "main") inspectorTitle.textContent = mainTitleText;
     inspectorBody.innerHTML = `
       <div class="info-group"><span class="info-label">所属クラス (Container)</span><input class="insp-input" id="insp-container"></div>
       <div class="info-group"><span class="info-label">フィールド名</span><input class="insp-input" id="insp-name"></div>
@@ -244,7 +329,8 @@
   }
 
   function renderMethodEditor(node, layerOpts) {
-    inspectorTitle.textContent = "📘 メソッド編集";
+    mainTitleText = "📘 メソッド編集";
+    if (activeSlide === "main") inspectorTitle.textContent = mainTitleText;
     inspectorBody.innerHTML = `
       <div class="info-group"><span class="info-label">所属クラス (Container)</span><input class="insp-input" id="insp-container"></div>
       <div class="info-group"><span class="info-label">メソッド名</span><input class="insp-input" id="insp-name"></div>
@@ -328,7 +414,8 @@
   }
 
   function renderEntityEditor(entity) {
-    inspectorTitle.textContent = "📊 テーブル編集";
+    mainTitleText = "📊 テーブル編集";
+    if (activeSlide === "main") inspectorTitle.textContent = mainTitleText;
     inspectorBody.innerHTML = `
       <div class="info-group"><span class="info-label">物理テーブル名</span><input class="insp-input" id="insp-tbl-name"></div>
       <div class="info-group"><span class="info-label">論理名</span><input class="insp-input" id="insp-tbl-logical"></div>
@@ -404,7 +491,8 @@
       branch: "◇ 分岐記号編集",
       portal: "🌀 双方向ポータル編集",
     };
-    inspectorTitle.textContent = titles[ann.kind] || "付属アイテム";
+    mainTitleText = titles[ann.kind] || "付属アイテム";
+    if (activeSlide === "main") inspectorTitle.textContent = mainTitleText;
     const peer =
       ann.kind === "portal" && typeof DL.findPortalPeer === "function"
         ? DL.findPortalPeer(ann)
@@ -494,6 +582,12 @@
     else if (node) renderMethodEditor(node, layerOpts);
     else if (entity) renderEntityEditor(entity);
     else if (ann) renderAnnotationEditor(ann);
+
+    if (activeSlide === "main") {
+      inspectorTitle.textContent = mainTitleText;
+    }
+    syncSlideButtons();
+    DL.syncInspectorCarouselHeight();
   };
 
   DL.showEdgeInspector = function (edgeId) {
@@ -505,7 +599,7 @@
     inspectorBody.innerHTML = "";
 
     if (callEdge) {
-      inspectorTitle.textContent = "🔗 呼び出しエッジ";
+      mainTitleText = "🔗 呼び出しエッジ";
       inspectorBody.innerHTML = `
         <div class="info-group"><span class="info-label">分岐記号</span>
           <select class="insp-select" id="insp-edge-branch">
@@ -554,9 +648,7 @@
         DL.docData.nodes.some(
           (n) => n.id === crudEdge.entityId && n.kind === "property",
         );
-      inspectorTitle.textContent = isProp
-        ? "🏷️ プロパティアクセス"
-        : "📊 CRUDエッジ";
+      mainTitleText = isProp ? "🏷️ プロパティアクセス" : "📊 CRUDエッジ";
 
       const summaryHtml = isProp
         ? `<div class="info-value" style="color:#7c3aed; font-weight:700;">${crudEdge.actions.map((a) => (a.type === "READ" ? "参照 (Read)" : "更新 (Write)")).join(", ")}</div>`
@@ -605,5 +697,11 @@
           DL.showToast("エッジを更新しました");
         });
     }
+
+    if (activeSlide === "main") {
+      inspectorTitle.textContent = mainTitleText;
+    }
+    syncSlideButtons();
+    DL.syncInspectorCarouselHeight();
   };
 })((window.DrawLeaf = window.DrawLeaf || {}));

@@ -21,6 +21,7 @@
     <script defer src="./js/inspector.js"></script>
     <script defer src="./js/matrix-export.js"></script>
     <script defer src="./js/search.js"></script>
+    <script defer src="./js/path.js"></script>
     <script defer src="./js/main.js"></script>
   </head>
   <body>
@@ -75,6 +76,13 @@
       </div>
 
       <div class="header-right">
+        <button
+          class="btn"
+          id="btn-focus-mode"
+          title="選択ノードを中心に周辺を強調表示"
+        >
+          🎯 フォーカス
+        </button>
         <button
           class="btn"
           id="btn-toggle-layer-drawer"
@@ -185,22 +193,54 @@
         </button>
       </aside>
 
-      <!-- 右上フローティングインスペクター / 検索結果カード -->
+      <!-- 右上フローティングインスペクター / パス探索 / 検索結果カード -->
       <aside id="floating-inspector">
         <div class="insp-top-bar">
-          <span class="insp-title" id="inspector-title">📝 プロパティ</span>
-          <button
-            class="close-icon-btn"
-            id="btn-close-inspector"
-            title="閉じる"
-          >
-            ✕
-          </button>
+          <div class="insp-title-wrap">
+            <span class="insp-title" id="inspector-title">📝 プロパティ</span>
+          </div>
+          <div class="insp-top-actions">
+            <button
+              class="insp-slide-btn"
+              id="btn-inspector-slide-prev"
+              title="パスパネルへスライド"
+              style="display: none"
+            >
+              ‹ パス
+            </button>
+            <button
+              class="insp-slide-btn"
+              id="btn-inspector-slide-next"
+              title="要素詳細へスライド"
+              style="display: none"
+            >
+              詳細 ›
+            </button>
+            <button
+              class="close-icon-btn"
+              id="btn-close-inspector"
+              title="閉じる"
+            >
+              ✕
+            </button>
+          </div>
         </div>
-        <div
-          id="inspector-body"
-          style="display: flex; flex-direction: column; gap: 10px"
-        ></div>
+        <div class="insp-carousel-viewport" id="inspector-carousel-viewport">
+          <div class="insp-carousel-track" id="inspector-carousel-track">
+            <div class="insp-slide" id="inspector-slide-main">
+              <div
+                id="inspector-body"
+                style="display: flex; flex-direction: column; gap: 10px"
+              ></div>
+            </div>
+            <div class="insp-slide" id="inspector-slide-path">
+              <div
+                id="path-panel-body"
+                style="display: flex; flex-direction: column; gap: 10px"
+              ></div>
+            </div>
+          </div>
+        </div>
       </aside>
 
       <!-- 下部フローティングドック -->

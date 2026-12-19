@@ -1,5 +1,5 @@
 /**
- * 検索・ハイライト（非表示レイヤーノードの一時表示対応）・フォーカス巡回・フォーカスモード
+ * 検索・ハイライト（非表示レイヤーノードの一時表示対応）・フォーカス巡回・フォーカスモード（1ホップ近傍 / 2点間パス統合）
  */
 (function (DL) {
   "use strict";
@@ -8,6 +8,7 @@
   DL.matchedResults = [];
   DL.matchedNodeIds = [];
   DL.focusModeActive = false;
+  DL.focusSubMode = null; // "neighborhood" | "path" | null
   DL.focusCenterNodeId = null;
 
   let currentMatchIndex = 0;
@@ -33,18 +34,22 @@
     const isSearchActive = Boolean(DL.currentSearchQuery);
     btnFocusMode.disabled = isSearchActive;
     btnFocusMode.classList.toggle("active-toggle", DL.focusModeActive);
-    btnFocusMode.title = isSearchActive
-      ? "検索中はフォーカスモードを利用できません"
-      : DL.focusModeActive
-        ? "フォーカスモードを解除 (Esc)"
-        : "選択ノードを中心に周辺を強調表示";
+    if (isSearchActive) {
+      btnFocusMode.title = "検索中はフォーカスモードを利用できません";
+    } else if (DL.focusModeActive && DL.focusSubMode === "path") {
+      btnFocusMode.title = "2点間パスフォーカスを解除 (Esc)";
+    } else if (DL.focusModeActive) {
+      btnFocusMode.title = "フォーカスモードを解除 (Esc)";
+    } else {
+      btnFocusMode.title = "選択ノードを中心に周辺を強調表示";
+    }
   }
 
   function recomputeFocusNeighborhood() {
     focusedNodeSet = new Set();
     focusedEdgeSet = new Set();
 
-    if (!DL.focusModeActive) return;
+    if (!DL.focusModeActive || DL.focusSubMode !== "neighborhood") return;
 
     const selected = DL.network.getSelectedNodes();
     const centerId =
@@ -95,6 +100,7 @@
   DL.setFocusMode = function (enabled, centerNodeId = null) {
     if (enabled && DL.currentSearchQuery) {
       DL.focusModeActive = false;
+      DL.focusSubMode = null;
       DL.focusCenterNodeId = null;
       focusedNodeSet.clear();
       focusedEdgeSet.clear();
@@ -104,11 +110,22 @@
     }
 
     if (!enabled) {
+      const wasPath = DL.focusSubMode === "path";
       DL.focusModeActive = false;
+      DL.focusSubMode = null;
       DL.focusCenterNodeId = null;
       focusedNodeSet.clear();
       focusedEdgeSet.clear();
+      if (wasPath && DL.pathState) {
+        DL.pathState.active = false;
+        DL.pathState.unreachable = false;
+        DL.pathState.nodeIds = [];
+        DL.pathState.edgeIds = [];
+      }
       syncFocusModeButton();
+      if (typeof DL.setInspectorSlide === "function") {
+        DL.setInspectorSlide("main");
+      }
       DL.updateGraphHighlighting();
       return false;
     }
@@ -123,13 +140,34 @@
       return false;
     }
 
+    if (DL.pathState) {
+      DL.pathState.active = false;
+      DL.pathState.unreachable = false;
+      DL.pathState.nodeIds = [];
+      DL.pathState.edgeIds = [];
+    }
+
     DL.focusModeActive = true;
+    DL.focusSubMode = "neighborhood";
     DL.focusCenterNodeId = targetId;
     recomputeFocusNeighborhood();
     syncFocusModeButton();
     DL.updateGraphHighlighting();
     DL.showToast("フォーカスモードを有効にしました");
     return true;
+  };
+
+  DL.activatePathFocusMode = function (pathResult) {
+    if (DL.currentSearchQuery && typeof DL.clearSearch === "function") {
+      DL.clearSearch();
+    }
+    focusedNodeSet.clear();
+    focusedEdgeSet.clear();
+    DL.focusCenterNodeId = null;
+    DL.focusModeActive = true;
+    DL.focusSubMode = "path";
+    syncFocusModeButton();
+    DL.updateGraphHighlighting(pathResult);
   };
 
   DL.toggleFocusMode = function (forceState) {
@@ -139,7 +177,13 @@
   };
 
   DL.refreshFocusModeSelection = function () {
-    if (!DL.focusModeActive || DL.currentSearchQuery) return;
+    if (
+      !DL.focusModeActive ||
+      DL.focusSubMode !== "neighborhood" ||
+      DL.currentSearchQuery
+    ) {
+      return;
+    }
     const selected = DL.network.getSelectedNodes();
     if (selected && selected.length > 0) {
       DL.focusCenterNodeId = selected[0];
@@ -211,7 +255,7 @@
       }
       if (query.includes("*") || query.includes("?")) {
         const esc = query
-          .replace(/[.+^${}()|[\]\]/g, "\$&")
+          .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
           .replace(/\*/g, ".*")
           .replace(/\?/g, ".");
         return new RegExp(esc, flags);
@@ -233,9 +277,19 @@
     const trimmed = query.trim();
     if (trimmed && DL.focusModeActive) {
       DL.focusModeActive = false;
+      DL.focusSubMode = null;
       DL.focusCenterNodeId = null;
       focusedNodeSet.clear();
       focusedEdgeSet.clear();
+      if (DL.pathState) {
+        DL.pathState.active = false;
+        DL.pathState.unreachable = false;
+        DL.pathState.nodeIds = [];
+        DL.pathState.edgeIds = [];
+      }
+      if (typeof DL.setInspectorSlide === "function") {
+        DL.setInspectorSlide("main");
+      }
     }
 
     DL.currentSearchQuery = trimmed;
@@ -268,8 +322,8 @@
       return;
     }
 
-    DL.docData.nodes.forEach((n) => {
-      const layer = DL.docData.layers.find((l) => l.id === n.layer);
+    (DL.docData.nodes || []).forEach((n) => {
+      const layer = (DL.docData.layers || []).find((l) => l.id === n.layer);
       const layerName = layer ? layer.name : "";
       let reason = "";
       if (n.kind === "property") {
@@ -313,7 +367,7 @@
       }
     });
 
-    DL.docData.entities.forEach((ent) => {
+    (DL.docData.entities || []).forEach((ent) => {
       const matchedCols = (ent.columns || []).filter((c) =>
         matcher.test(c.name),
       );
@@ -337,7 +391,7 @@
       }
     });
 
-    DL.docData.annotations.forEach((ann) => {
+    (DL.docData.annotations || []).forEach((ann) => {
       if (matcher.test(ann.text)) {
         DL.matchedResults.push({
           id: ann.id,
@@ -377,6 +431,7 @@
       note: "Note",
       callout: "Callout",
       branch: "Branch",
+      portal: "Portal",
     };
     DL.matchedResults.forEach((res, idx) => {
       const item = document.createElement("div");
@@ -420,9 +475,21 @@
     DL.renderSearchResultsCard();
   }
 
-  function applyEdgeFocusStyles() {
+  function applyEdgeFocusStyles(pathResult = null) {
     const edgeUpdates = [];
-    const activeFocus = DL.focusModeActive && !DL.currentSearchQuery;
+    const activeNeighborhood =
+      DL.focusModeActive &&
+      DL.focusSubMode === "neighborhood" &&
+      !DL.currentSearchQuery;
+    const activePath =
+      DL.focusModeActive &&
+      DL.focusSubMode === "path" &&
+      !DL.currentSearchQuery;
+    const pathState = pathResult || DL.pathState || {};
+    const pathEdgeSet = new Set(
+      activePath && !pathState.unreachable ? pathState.edgeIds || [] : [],
+    );
+
     const edgeFontBase = {
       face: DL.FONT_FAMILIES?.code || "monospace",
       size: 11,
@@ -431,52 +498,88 @@
 
     (DL.docData.callEdges || []).forEach((edge) => {
       const baseCfg = DL.createVisCallEdgeConfig(edge);
-      if (!activeFocus) {
+      if (activeNeighborhood) {
+        if (focusedEdgeSet.has(edge.id)) {
+          edgeUpdates.push({
+            id: edge.id,
+            color: baseCfg.color,
+            width: Math.max(baseCfg.width || 1.5, 2.5),
+            font: { ...edgeFontBase, color: "#0f172a" },
+          });
+        } else {
+          edgeUpdates.push({
+            id: edge.id,
+            color: { color: "rgba(148, 163, 184, 0.22)" },
+            width: 1,
+            font: { ...edgeFontBase, color: "rgba(148, 163, 184, 0.25)" },
+          });
+        }
+      } else if (activePath) {
+        if (pathEdgeSet.has(edge.id)) {
+          edgeUpdates.push({
+            id: edge.id,
+            color: { color: "#0f766e", highlight: "#0f766e", opacity: 1 },
+            width: 3.5,
+            font: { ...edgeFontBase, color: "#0f766e" },
+          });
+        } else {
+          edgeUpdates.push({
+            id: edge.id,
+            color: { color: "rgba(148, 163, 184, 0.2)" },
+            width: 1,
+            font: { ...edgeFontBase, color: "rgba(148, 163, 184, 0.22)" },
+          });
+        }
+      } else {
         edgeUpdates.push({
           id: edge.id,
           color: baseCfg.color,
           width: baseCfg.width,
           font: { ...edgeFontBase, color: "#334155" },
-        });
-      } else if (focusedEdgeSet.has(edge.id)) {
-        edgeUpdates.push({
-          id: edge.id,
-          color: baseCfg.color,
-          width: Math.max(baseCfg.width || 1.5, 2.5),
-          font: { ...edgeFontBase, color: "#0f172a" },
-        });
-      } else {
-        edgeUpdates.push({
-          id: edge.id,
-          color: { color: "rgba(148, 163, 184, 0.22)" },
-          width: 1,
-          font: { ...edgeFontBase, color: "rgba(148, 163, 184, 0.25)" },
         });
       }
     });
 
     (DL.docData.crudEdges || []).forEach((edge) => {
       const baseCfg = DL.createVisCrudEdgeConfig(edge);
-      if (!activeFocus) {
+      if (activeNeighborhood) {
+        if (focusedEdgeSet.has(edge.id)) {
+          edgeUpdates.push({
+            id: edge.id,
+            color: baseCfg.color,
+            width: Math.max(baseCfg.width || 2, 2.8),
+            font: { ...edgeFontBase, color: "#0f172a" },
+          });
+        } else {
+          edgeUpdates.push({
+            id: edge.id,
+            color: { color: "rgba(148, 163, 184, 0.22)" },
+            width: 1,
+            font: { ...edgeFontBase, color: "rgba(148, 163, 184, 0.25)" },
+          });
+        }
+      } else if (activePath) {
+        if (pathEdgeSet.has(edge.id)) {
+          edgeUpdates.push({
+            id: edge.id,
+            color: { color: "#0f766e", highlight: "#0f766e", opacity: 1 },
+            width: 3.5,
+            font: { ...edgeFontBase, color: "#0f766e" },
+          });
+        } else {
+          edgeUpdates.push({
+            id: edge.id,
+            color: { color: "rgba(148, 163, 184, 0.2)" },
+            width: 1,
+            font: { ...edgeFontBase, color: "rgba(148, 163, 184, 0.22)" },
+          });
+        }
+      } else {
         edgeUpdates.push({
           id: edge.id,
           color: baseCfg.color,
           width: baseCfg.width,
           font: { ...edgeFontBase, color: "#334155" },
-        });
-      } else if (focusedEdgeSet.has(edge.id)) {
-        edgeUpdates.push({
-          id: edge.id,
-          color: baseCfg.color,
-          width: Math.max(baseCfg.width || 2, 2.8),
-          font: { ...edgeFontBase, color: "#0f172a" },
-        });
-      } else {
-        edgeUpdates.push({
-          id: edge.id,
-          color: { color: "rgba(148, 163, 184, 0.22)" },
-          width: 1,
-          font: { ...edgeFontBase, color: "rgba(148, 163, 184, 0.25)" },
         });
       }
     });
@@ -485,23 +588,35 @@
       if (ann.kind === "callout" && ann.attachedTo) {
         const linkId = `callout_link_${ann.id}`;
         const baseCfg = DL.createCalloutLinkEdgeConfig(ann);
-        if (!activeFocus) {
+        if (activeNeighborhood) {
+          if (focusedEdgeSet.has(linkId)) {
+            edgeUpdates.push({ id: linkId, color: baseCfg.color, width: 2 });
+          } else {
+            edgeUpdates.push({
+              id: linkId,
+              color: { color: "rgba(148, 163, 184, 0.22)" },
+              width: 1,
+            });
+          }
+        } else if (activePath) {
+          if (pathEdgeSet.has(linkId)) {
+            edgeUpdates.push({
+              id: linkId,
+              color: { color: "#0f766e", opacity: 1 },
+              width: 3,
+            });
+          } else {
+            edgeUpdates.push({
+              id: linkId,
+              color: { color: "rgba(148, 163, 184, 0.2)" },
+              width: 1,
+            });
+          }
+        } else {
           edgeUpdates.push({
             id: linkId,
             color: baseCfg.color,
             width: baseCfg.width,
-          });
-        } else if (focusedEdgeSet.has(linkId)) {
-          edgeUpdates.push({
-            id: linkId,
-            color: baseCfg.color,
-            width: 2,
-          });
-        } else {
-          edgeUpdates.push({
-            id: linkId,
-            color: { color: "rgba(148, 163, 184, 0.22)" },
-            width: 1,
           });
         }
       }
@@ -513,14 +628,25 @@
     }
   }
 
-  DL.updateGraphHighlighting = function () {
+  DL.updateGraphHighlighting = function (pathResult = null) {
     const updates = [];
     const isSearching = DL.currentSearchQuery.length > 0;
-    const isFocusActive = DL.focusModeActive && !isSearching;
+    const isNeighborhood =
+      DL.focusModeActive && DL.focusSubMode === "neighborhood" && !isSearching;
+    const isPath =
+      DL.focusModeActive && DL.focusSubMode === "path" && !isSearching;
 
-    if (isFocusActive) {
+    if (isNeighborhood) {
       recomputeFocusNeighborhood();
     }
+
+    const pathState = pathResult || DL.pathState || {};
+    const pathNodeSet = new Set(
+      isPath && !pathState.unreachable ? pathState.nodeIds || [] : [],
+    );
+    const endpointIds = new Set(
+      isPath ? [pathState.startId, pathState.endId].filter(Boolean) : [],
+    );
 
     const applyHighlight = (id, baseCfg, defaultHidden) => {
       const baseFont = baseCfg.font || { color: "#0f172a" };
@@ -549,7 +675,7 @@
         return;
       }
 
-      if (isFocusActive) {
+      if (isNeighborhood) {
         const isCenter = id === DL.focusCenterNodeId;
         const isNeighbor = focusedNodeSet.has(id);
         if (isCenter) {
@@ -583,6 +709,54 @@
         return;
       }
 
+      if (isPath) {
+        if (pathState.unreachable) {
+          const isEndpoint = endpointIds.has(id);
+          updates.push({
+            id,
+            borderWidth: isEndpoint ? 3.5 : 1,
+            color: isEndpoint
+              ? { background: baseCfg.color.background, border: "#d97706" }
+              : { background: "#f8fafc", border: "#e2e8f0" },
+            font: isEndpoint ? baseFont : { ...baseFont, color: "#cbd5e1" },
+            opacity: isEndpoint ? 1.0 : 0.25,
+            hidden: Boolean(defaultHidden),
+          });
+          return;
+        }
+        const isEndpoint = endpointIds.has(id);
+        const onPath = pathNodeSet.has(id);
+        if (isEndpoint) {
+          updates.push({
+            id,
+            borderWidth: 3.5,
+            color: { background: baseCfg.color.background, border: "#0f766e" },
+            font: baseFont,
+            opacity: 1.0,
+            hidden: false,
+          });
+        } else if (onPath) {
+          updates.push({
+            id,
+            borderWidth: 2.5,
+            color: { background: baseCfg.color.background, border: "#0d9488" },
+            font: baseFont,
+            opacity: 1.0,
+            hidden: false,
+          });
+        } else {
+          updates.push({
+            id,
+            borderWidth: 1,
+            color: { background: "#f8fafc", border: "#e2e8f0" },
+            font: { ...baseFont, color: "#cbd5e1" },
+            opacity: 0.18,
+            hidden: Boolean(defaultHidden),
+          });
+        }
+        return;
+      }
+
       updates.push({
         id,
         borderWidth: baseCfg.borderWidth,
@@ -593,25 +767,25 @@
       });
     };
 
-    DL.docData.nodes.forEach((n) =>
+    (DL.docData.nodes || []).forEach((n) =>
       applyHighlight(
         n.id,
         DL.createVisNodeConfig(n),
         DL.hiddenLayerIds.has(n.layer),
       ),
     );
-    DL.docData.entities.forEach((e) =>
+    (DL.docData.entities || []).forEach((e) =>
       applyHighlight(e.id, DL.createVisEntityConfig(e), false),
     );
-    DL.docData.annotations.forEach((a) =>
+    (DL.docData.annotations || []).forEach((a) =>
       applyHighlight(a.id, DL.createVisAnnotationConfig(a), false),
     );
 
     if (updates.length > 0) {
       DL.visNodes.update(updates);
     }
-    applyEdgeFocusStyles();
-    if (updates.length > 0 || isFocusActive) {
+    applyEdgeFocusStyles(pathResult);
+    if (updates.length > 0 || DL.focusModeActive) {
       DL.network.redraw();
     }
   };

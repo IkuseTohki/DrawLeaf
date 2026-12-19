@@ -96,7 +96,6 @@
     }
   };
 
-  // pushHistory / markDirty をラップして編集時に自動保存を予約
   if (typeof DL.pushHistory === "function") {
     const origPushHistory = DL.pushHistory;
     DL.pushHistory = function (...args) {
@@ -117,7 +116,6 @@
     };
   }
 
-  // 履歴ボタン & 誤閉じ防止（未保存があれば終了前にも即時保存）
   document.getElementById("btn-undo").addEventListener("click", () => {
     DL.performUndo();
     DL.scheduleAutosave();
@@ -139,7 +137,6 @@
     DL.saveDraftToLocalStorage();
   });
 
-  // ネットワーク選択イベント
   DL.network.on("selectNode", (params) => {
     if (
       typeof DL.isFocusingSearchResult === "function" &&
@@ -149,6 +146,7 @@
     }
     if (
       DL.focusModeActive &&
+      DL.focusSubMode === "neighborhood" &&
       params.nodes.length === 1 &&
       typeof DL.refreshFocusModeSelection === "function"
     ) {
@@ -187,6 +185,7 @@
   DL.network.on("deselectNode", (params) => {
     if (
       DL.focusModeActive &&
+      DL.focusSubMode === "neighborhood" &&
       params.nodes.length === 0 &&
       typeof DL.setFocusMode === "function"
     ) {
@@ -195,17 +194,28 @@
     if (params.nodes.length > 1) DL.showMultiNodeInspector(params.nodes);
     else if (params.nodes.length === 1) DL.showNodeInspector(params.nodes[0]);
     else if (DL.currentSearchQuery) DL.renderSearchResultsCard();
-    else DL.hideInspector();
+    else if (
+      DL.focusModeActive &&
+      DL.focusSubMode === "path" &&
+      typeof DL.openPathPanel === "function"
+    ) {
+      DL.openPathPanel();
+    } else DL.hideInspector();
   });
 
   DL.network.on("deselectEdge", () => {
     if (DL.network.getSelectedNodes().length === 0) {
       if (DL.currentSearchQuery) DL.renderSearchResultsCard();
-      else DL.hideInspector();
+      else if (
+        DL.focusModeActive &&
+        DL.focusSubMode === "path" &&
+        typeof DL.openPathPanel === "function"
+      ) {
+        DL.openPathPanel();
+      } else DL.hideInspector();
     }
   });
 
-  // 自動階層整列
   const btnAutoLayout = document.getElementById("btn-auto-layout");
   let isAutoLayoutRunning = false;
   btnAutoLayout.addEventListener("click", () => {
@@ -251,7 +261,6 @@
     }, 450);
   });
 
-  // ズーム操作
   document
     .getElementById("btn-zoom-in")
     .addEventListener("click", () =>
@@ -266,7 +275,6 @@
     .getElementById("btn-zoom-fit")
     .addEventListener("click", () => DL.network.fit({ animation: true }));
 
-  // ドラッグ履歴記録
   let dragStartSnapshot = null;
   DL.network.on("dragStart", (params) => {
     if (params.nodes.length > 0) {
@@ -388,6 +396,12 @@
       DL.performSearch(DL.currentSearchQuery);
     } else if (
       DL.focusModeActive &&
+      DL.focusSubMode === "path" &&
+      typeof DL.reapplyPathHighlight === "function"
+    ) {
+      DL.reapplyPathHighlight();
+    } else if (
+      DL.focusModeActive &&
       typeof DL.updateGraphHighlighting === "function"
     ) {
       DL.updateGraphHighlighting();
@@ -396,7 +410,6 @@
     if (fitView) setTimeout(() => DL.network.fit({ animation: true }), 80);
   };
 
-  // 右クリックコンテキストメニュー
   const contextMenu = document.getElementById("context-menu");
   DL.graphContainer.addEventListener("contextmenu", (e) => {
     e.preventDefault();
@@ -413,12 +426,22 @@
       addCtxItem("🔗 ここから接続", () => DL.toggleEdgeMode(true));
       if (!DL.currentSearchQuery && typeof DL.setFocusMode === "function") {
         const isCurrentFocus =
-          DL.focusModeActive && DL.focusCenterNodeId === hitNodeId;
+          DL.focusModeActive &&
+          DL.focusSubMode === "neighborhood" &&
+          DL.focusCenterNodeId === hitNodeId;
         addCtxItem(
           isCurrentFocus
             ? "🎯 フォーカスモード解除"
             : "🎯 このノードにフォーカス",
           () => DL.setFocusMode(!isCurrentFocus, hitNodeId),
+        );
+      }
+      if (typeof DL.setPathEndpoint === "function") {
+        addCtxItem("🚩 パスの始点に設定", () =>
+          DL.setPathEndpoint("start", hitNodeId),
+        );
+        addCtxItem("🏁 パスの終点に設定", () =>
+          DL.setPathEndpoint("end", hitNodeId),
         );
       }
       const hitPortal = (DL.docData.annotations || []).find(
@@ -547,7 +570,6 @@
     DL.showToast("ノードを複製しました");
   }
 
-  // 削除
   DL.deleteSelectedElements = function () {
     const selectedNodes = [...DL.network.getSelectedNodes()];
     const selectedEdges = [...DL.network.getSelectedEdges()];
@@ -641,6 +663,7 @@
 
     if (
       DL.focusModeActive &&
+      DL.focusSubMode === "neighborhood" &&
       typeof DL.refreshFocusModeSelection === "function"
     ) {
       DL.refreshFocusModeSelection();
@@ -651,7 +674,6 @@
     DL.showToast("選択要素を削除しました");
   };
 
-  // キーボードショートカット
   const searchInput = document.getElementById("search-input");
   const btnOptCase = document.getElementById("btn-opt-case");
   const btnOptRegex = document.getElementById("btn-opt-regex");
@@ -771,11 +793,9 @@
     }
   }
 
-  // 初期描画（自動保存データがあれば最優先で復元）
   const restoredAt = DL.restoreAutosaveDraft();
   DL.renderFromData(false);
 
-  // Webフォント読み込み完了後にメモ・吹き出しを再反映しCanvasを再描画
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => {
       refreshAnnotationsAfterFontsReady();
