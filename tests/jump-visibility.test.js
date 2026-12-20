@@ -142,6 +142,33 @@ test("#1 検索で非表示ノードがヒットすると一時表示＋上部�
   assert.equal(topToast.textContent, "");
 });
 
+test("#1 検索入力欄にフォーカスがなくても Esc で検索条件がクリアされ一時表示と上部トーストが解除される", async () => {
+  const app = await loadApp();
+  const DL = seedVisibilityGraph(app);
+  const searchInput = app.$("search-input");
+
+  searchInput.value = "SecretRepo";
+  DL.performSearch("SecretRepo");
+  searchInput.blur();
+
+  assert.equal(DL.currentSearchQuery, "SecretRepo");
+  assert.equal(DL.visNodes.get("n_hid").hidden, false);
+
+  app.window.dispatchEvent(
+    new app.window.KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+
+  assert.equal(DL.currentSearchQuery, "");
+  assert.equal(searchInput.value, "");
+  assert.equal(DL.visNodes.get("n_hid").hidden, true);
+  assert.equal(app.$("toast-top").classList.contains("show"), false);
+  assert.equal(app.$("toast-top").style.display, "none");
+});
+
 test("jumpToElement はエッジID指定で showEdgeInspector を呼び、軽微な通知は下部トーストに出る", async () => {
   const app = await loadApp();
   const DL = seedVisibilityGraph(app);

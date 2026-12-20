@@ -930,10 +930,15 @@
     }
 
     if (e.key === "Escape") {
-      if (document.activeElement === searchInput) {
+      const hasActiveSearch = Boolean(
+        DL.currentSearchQuery || (searchInput && searchInput.value.trim()),
+      );
+      if (hasActiveSearch && typeof DL.clearSearch === "function") {
         DL.clearSearch();
-        searchInput.blur();
-        return;
+        if (document.activeElement === searchInput) {
+          searchInput.blur();
+          return;
+        }
       }
       if (typeof DL.closeCrudModals === "function") {
         DL.closeCrudModals(true);
