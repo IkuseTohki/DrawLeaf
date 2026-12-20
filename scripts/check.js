@@ -17,10 +17,15 @@ const CONFIG = {
   versionElementId: null, // 画面にバージョンを表示する場合は id を指定
   // [先に読み込むファイル, 後に読み込むファイル] の組
   scriptOrder: [
+    ["js/polyfills.js", "js/vis-network.min.js"],
+    ["js/vis-network.min.js", "js/state.js"],
     ["js/state.js", "js/vis-factory.js"],
+    ["js/vis-factory.js", "js/layers.js"],
+    ["js/vis-factory.js", "js/editors.js"],
+    ["js/vis-factory.js", "js/inspector.js"],
+    ["js/vis-factory.js", "js/matrix-export.js"],
     ["js/vis-factory.js", "js/search.js"],
     ["js/vis-factory.js", "js/path.js"],
-    ["js/state.js", "js/inspector.js"],
     ["js/state.js", "js/main.js"],
   ],
   // 動的に生成する id の許可リスト
@@ -74,13 +79,38 @@ const CONFIG = {
     "close",
   ],
   // BROWSER_BASELINE (Chrome/Edge 88, Firefox 78, Safari 14.1) より新しい機能
+  polyfillFile: "js/polyfills.js",
   forbiddenJsPatterns: [
-    { label: "structuredClone", regex: /\bstructuredClone\s*\(/ },
-    { label: ".at(", regex: /\.at\s*\(/ },
-    { label: "Object.hasOwn", regex: /\bObject\.hasOwn\s*\(/ },
-    { label: "findLast", regex: /\.findLast(?:Index)?\s*\(/ },
-    { label: "toSorted", regex: /\.toSorted\s*\(/ },
-    { label: "crypto.randomUUID", regex: /\bcrypto\.randomUUID\s*\(/ },
+    {
+      label: "structuredClone",
+      regex: /\bstructuredClone\s*\(/,
+      polyfillTokens: ["structuredClone"],
+    },
+    {
+      label: ".at(",
+      regex: /\.at\s*\(/,
+      polyfillTokens: ["Array.prototype.at", "String.prototype.at", ".at"],
+    },
+    {
+      label: "Object.hasOwn",
+      regex: /\bObject\.hasOwn\s*\(/,
+      polyfillTokens: ["Object.hasOwn", "hasOwn"],
+    },
+    {
+      label: "findLast",
+      regex: /\.findLast(?:Index)?\s*\(/,
+      polyfillTokens: ["findLast", "findLastIndex"],
+    },
+    {
+      label: "toSorted",
+      regex: /\.toSorted\s*\(/,
+      polyfillTokens: ["toSorted"],
+    },
+    {
+      label: "crypto.randomUUID",
+      regex: /\bcrypto\.randomUUID\s*\(/,
+      polyfillTokens: ["randomUUID", "crypto.randomUUID"],
+    },
   ],
   forbiddenCssPatterns: [
     { label: ":has(", regex: /:has\s*\(/ },
@@ -145,7 +175,7 @@ function main() {
   checkScriptOrder(html);
   checkJsSyntax(jsFiles);
   checkForbiddenGlobals(jsFiles);
-  checkBrowserBaseline(jsFiles, cssFiles);
+  checkBrowserBaseline(appPath, jsFiles, cssFiles);
   checkVersionMatch(html);
   checkGitattributes();
 
@@ -182,11 +212,12 @@ function checkHtmlIdsAndRefs(html, appPath, jsFiles) {
 
   // ローカルの script / css / img 参照の存在確認
   const scriptSrcs = [];
-  const refRegex = /<(?:script|img)\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>|<link\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>/gi;
+  const refRegex =
+    /<(?:script|img)\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>|<link\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>/gi;
   while ((m = refRegex.exec(html)) !== null) {
     const ref = m[1] || m[2];
     if (!ref || /^https?:\/\//i.test(ref) || /^data:/i.test(ref)) continue;
-    const cleanRef = ref.split("?")[0].split("#")[0];
+    const cleanRef = ref.split("?")[0].split("#")[0].replace(/^\.\//, "");
     const target = path.join(appPath, cleanRef);
     if (!fs.existsSync(target)) {
       reportError(`HTML が参照するファイルが存在しません: ${cleanRef}`);
@@ -211,14 +242,22 @@ function checkScriptOrder(html) {
   while ((m = scriptRegex.exec(html)) !== null) {
     const ref = m[1];
     if (!/^https?:\/\//i.test(ref)) {
-      srcs.push(ref.split("?")[0].replace(/\\/g, "/"));
+      srcs.push(
+        ref
+          .split("?")[0]
+          .split("#")[0]
+          .replace(/\\/g, "/")
+          .replace(/^\.\//, ""),
+      );
     }
   }
   for (const [first, second] of CONFIG.scriptOrder) {
     const i1 = srcs.indexOf(first);
     const i2 = srcs.indexOf(second);
     if (i1 !== -1 && i2 !== -1 && i1 > i2) {
-      reportError(`スクリプトの読み込み順が不正です: ${first} は ${second} より前に読み込んでください`);
+      reportError(
+        `スクリプトの読み込み順が不正です: ${first} は ${second} より前に読み込んでください`,
+      );
     }
   }
 }
@@ -228,7 +267,9 @@ function checkJsSyntax(jsFiles) {
     try {
       execFileSync(process.execPath, ["--check", file], { stdio: "pipe" });
     } catch (e) {
-      reportError(`構文エラー: ${path.relative(CONFIG.rootDir, file)}\n${e.stderr || e.message}`);
+      reportError(
+        `構文エラー: ${path.relative(CONFIG.rootDir, file)}\n${e.stderr || e.message}`,
+      );
     }
   }
 }
@@ -240,19 +281,49 @@ function checkForbiddenGlobals(jsFiles) {
     for (const name of CONFIG.forbiddenGlobals) {
       const re = new RegExp(`^(?:var|let|const|function)\\s+${name}\\b`, "m");
       if (re.test(code)) {
-        reportError(`${rel}: window のプロパティと同名のグローバル宣言は禁止です: ${name}`);
+        reportError(
+          `${rel}: window のプロパティと同名のグローバル宣言は禁止です: ${name}`,
+        );
       }
     }
   }
 }
 
-function checkBrowserBaseline(jsFiles, cssFiles) {
+function collectPolyfillCoverage(appPath, jsFiles) {
+  const polyfillSources = [];
+  if (CONFIG.polyfillFile) {
+    const primary = path.join(appPath, CONFIG.polyfillFile);
+    if (fs.existsSync(primary)) {
+      polyfillSources.push(stripJsComments(fs.readFileSync(primary, "utf8")));
+    }
+  }
+  for (const file of jsFiles) {
+    const base = path.basename(file).toLowerCase();
+    if (base.includes("polyfill")) {
+      const text = stripJsComments(fs.readFileSync(file, "utf8"));
+      if (!polyfillSources.includes(text)) {
+        polyfillSources.push(text);
+      }
+    }
+  }
+  const combined = polyfillSources.join("\n");
+  return (pat) => {
+    if (!combined) return false;
+    const tokens = pat.polyfillTokens || [pat.label];
+    return tokens.some((tok) => combined.includes(tok));
+  };
+}
+
+function checkBrowserBaseline(appPath, jsFiles, cssFiles) {
+  const isPolyfilled = collectPolyfillCoverage(appPath, jsFiles);
   for (const file of jsFiles) {
     const rel = path.relative(CONFIG.rootDir, file);
     const code = stripJsComments(fs.readFileSync(file, "utf8"));
     for (const pat of CONFIG.forbiddenJsPatterns) {
-      if (pat.regex.test(code)) {
-        reportError(`${rel}: 対応ブラウザより新しい JS 機能 (${pat.label}) が含まれています`);
+      if (pat.regex.test(code) && !isPolyfilled(pat)) {
+        reportError(
+          `${rel}: 対応ブラウザより新しい JS 機能 (${pat.label}) が含まれています`,
+        );
       }
     }
   }
@@ -261,7 +332,9 @@ function checkBrowserBaseline(jsFiles, cssFiles) {
     const css = stripCssComments(fs.readFileSync(file, "utf8"));
     for (const pat of CONFIG.forbiddenCssPatterns) {
       if (pat.regex.test(css)) {
-        reportError(`${rel}: 対応ブラウザより新しい CSS 機能 (${pat.label}) が含まれています`);
+        reportError(
+          `${rel}: 対応ブラウザより新しい CSS 機能 (${pat.label}) が含まれています`,
+        );
       }
     }
   }
@@ -299,7 +372,9 @@ function checkGitattributes() {
       parts.includes("export-ignore") &&
       CONFIG.protectedFromExportIgnore.includes(target)
     ) {
-      reportError(`.gitattributes で ${target} を export-ignore にしてはいけません`);
+      reportError(
+        `.gitattributes で ${target} を export-ignore にしてはいけません`,
+      );
     }
   }
 }

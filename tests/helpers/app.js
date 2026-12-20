@@ -37,7 +37,10 @@ async function loadApp({ storage = {}, confirm = () => true, setup } = {}) {
       };
       // localStorage の初期値を投入
       Object.entries(storage).forEach(([k, v]) => {
-        window.localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v));
+        window.localStorage.setItem(
+          k,
+          typeof v === "string" ? v : JSON.stringify(v),
+        );
       });
       // jsdom には canvas がないため、vis-network が落ちないよう最小のモックを提供
       window.vis = window.vis || {
@@ -45,11 +48,23 @@ async function loadApp({ storage = {}, confirm = () => true, setup } = {}) {
           constructor(items = []) {
             this._map = new Map(items.map((i) => [i.id, i]));
           }
-          add(x) { (Array.isArray(x) ? x : [x]).forEach((i) => this._map.set(i.id, i)); }
-          update(x) { (Array.isArray(x) ? x : [x]).forEach((i) => this._map.set(i.id, { ...this._map.get(i.id), ...i })); }
-          remove(x) { (Array.isArray(x) ? x : [x]).forEach((id) => this._map.delete(id)); }
-          clear() { this._map.clear(); }
-          get(id) { return id ? this._map.get(id) : Array.from(this._map.values()); }
+          add(x) {
+            (Array.isArray(x) ? x : [x]).forEach((i) => this._map.set(i.id, i));
+          }
+          update(x) {
+            (Array.isArray(x) ? x : [x]).forEach((i) =>
+              this._map.set(i.id, { ...this._map.get(i.id), ...i }),
+            );
+          }
+          remove(x) {
+            (Array.isArray(x) ? x : [x]).forEach((id) => this._map.delete(id));
+          }
+          clear() {
+            this._map.clear();
+          }
+          get(id) {
+            return id ? this._map.get(id) : Array.from(this._map.values());
+          }
         },
         Network: class {
           on() {}
@@ -61,14 +76,30 @@ async function loadApp({ storage = {}, confirm = () => true, setup } = {}) {
           selectNodes() {}
           selectEdges() {}
           unselectAll() {}
-          getSelectedNodes() { return []; }
-          getSelectedEdges() { return []; }
-          getPosition() { return { x: 0, y: 0 }; }
-          getViewPosition() { return { x: 0, y: 0 }; }
-          getScale() { return 1; }
-          getNodeAt() { return null; }
-          getEdgeAt() { return null; }
-          DOMtoCanvas(p) { return p; }
+          getSelectedNodes() {
+            return [];
+          }
+          getSelectedEdges() {
+            return [];
+          }
+          getPosition() {
+            return { x: 0, y: 0 };
+          }
+          getViewPosition() {
+            return { x: 0, y: 0 };
+          }
+          getScale() {
+            return 1;
+          }
+          getNodeAt() {
+            return null;
+          }
+          getEdgeAt() {
+            return null;
+          }
+          DOMtoCanvas(p) {
+            return p;
+          }
         },
       };
       if (typeof setup === "function") setup(window);
@@ -84,7 +115,10 @@ async function loadApp({ storage = {}, confirm = () => true, setup } = {}) {
     .filter((src) => src && !/^https?:\/\//i.test(src));
 
   for (const src of scriptSrcs) {
-    const full = path.join(APP_DIR, src.split("?")[0]);
+    const cleanSrc = src.split("?")[0].split("#")[0].replace(/^\.\//, "");
+    // jsdom 環境ではモックの window.vis を維持するため vis-network.min.js を読み込まない
+    if (cleanSrc === "js/vis-network.min.js") continue;
+    const full = path.join(APP_DIR, cleanSrc);
     const code = fs.readFileSync(full, "utf8");
     // クラシックスクリプトのトップレベル const / let は eval の外に出ないため var に置換する
     const evalCode = code.replace(/^(const|let)\s+/gm, "var ");
@@ -98,7 +132,9 @@ async function loadApp({ storage = {}, confirm = () => true, setup } = {}) {
   // jsdom が非同期に発火する本来の DOMContentLoaded を待つ（手動発火はしない）
   if (window.document.readyState === "loading") {
     await new Promise((resolve) =>
-      window.document.addEventListener("DOMContentLoaded", resolve, { once: true }),
+      window.document.addEventListener("DOMContentLoaded", resolve, {
+        once: true,
+      }),
     );
   }
   await sleep(0);
@@ -112,7 +148,9 @@ async function loadApp({ storage = {}, confirm = () => true, setup } = {}) {
     confirms,
     $: (id) => window.document.getElementById(id),
     fire: (el, type, init = {}) =>
-      el.dispatchEvent(new window.Event(type, { bubbles: true, cancelable: true, ...init })),
+      el.dispatchEvent(
+        new window.Event(type, { bubbles: true, cancelable: true, ...init }),
+      ),
     sleep,
     plain,
   };
