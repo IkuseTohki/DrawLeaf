@@ -17,7 +17,10 @@
       localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(payload));
     } catch (e) {
       if (e && e.name === "QuotaExceededError") {
-        DL.showToast("自動保存の容量上限を超えました（JSON保存を推奨）");
+        DL.showToast("自動保存の容量上限を超えました（JSON保存を推奨）", {
+          placement: "top",
+          duration: 5000,
+        });
       }
     }
   };
@@ -358,52 +361,48 @@
   }
 
   function promptRevealAndJump(targetId, reason, options) {
-    const el = document.getElementById("toast-msg");
     const label = reason.hiddenByLayer ? "レイヤー非表示" : "非表示状態";
-    const msg = `対象は${label}です — 解除して移動`;
-    if (el) {
-      el.innerHTML = "";
-      const textSpan = document.createElement("span");
-      textSpan.textContent = `${msg} `;
-      const actionBtn = document.createElement("button");
-      actionBtn.type = "button";
-      actionBtn.id = "toast-reveal-jump-btn";
-      actionBtn.textContent = "解除して移動";
-      actionBtn.style.marginLeft = "8px";
-      actionBtn.style.textDecoration = "underline";
-      actionBtn.style.background = "transparent";
-      actionBtn.style.border = "none";
-      actionBtn.style.color = "#93c5fd";
-      actionBtn.style.fontWeight = "700";
-      actionBtn.style.cursor = "pointer";
-      actionBtn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        el.classList.remove("show");
-        revealHiddenNodeOnly(targetId, reason);
-        DL.jumpToElement(targetId, {
-          ...options,
-          _skipHiddenPrompt: true,
-        });
+    const msg = `ジャンプ先は${label}です。非表示を解除して移動しますか？`;
+
+    const confirmAndJump = () => {
+      DL.pendingRevealJump = null;
+      revealHiddenNodeOnly(targetId, reason);
+      return DL.jumpToElement(targetId, {
+        ...options,
+        _skipHiddenPrompt: true,
       });
-      el.appendChild(textSpan);
-      el.appendChild(actionBtn);
-      el.classList.add("show");
-    } else if (typeof DL.showToast === "function") {
-      DL.showToast(msg);
-    }
+    };
+
+    const cancelJump = () => {
+      DL.pendingRevealJump = null;
+    };
+
     DL.pendingRevealJump = {
       targetId,
       reason,
       options: { ...options, _skipHiddenPrompt: true },
-      confirmAndJump: () => {
-        if (el) el.classList.remove("show");
-        revealHiddenNodeOnly(targetId, reason);
-        return DL.jumpToElement(targetId, {
-          ...options,
-          _skipHiddenPrompt: true,
-        });
-      },
+      confirmAndJump,
+      cancelJump,
     };
+
+    DL.showActionToast(msg, {
+      placement: "top",
+      persistent: true,
+      actions: [
+        {
+          id: "toast-reveal-jump-btn",
+          label: "解除して移動",
+          variant: "primary",
+          onClick: confirmAndJump,
+        },
+        {
+          id: "toast-reveal-cancel-btn",
+          label: "キャンセル",
+          variant: "secondary",
+          onClick: cancelJump,
+        },
+      ],
+    });
     return false;
   }
 
@@ -1040,6 +1039,7 @@
     pendingCorruptDraftToast = false;
     DL.showToast(
       "自動保存データの復元に失敗したため退避し、初期状態で開始しました",
+      { placement: "top", duration: 5000 },
     );
   }
 })((window.DrawLeaf = window.DrawLeaf || {}));

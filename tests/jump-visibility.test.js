@@ -69,7 +69,7 @@ function seedVisibilityGraph(app) {
   return DL;
 }
 
-test("#1 レイヤー非表示ノードへのジャンプはサイレント解除せず確認トーストを出す", async () => {
+test("#1 非表示ノードへのジャンプは上部トーストで「解除して移動」と「キャンセル」を提示する", async () => {
   const app = await loadApp();
   const DL = seedVisibilityGraph(app);
 
@@ -81,10 +81,28 @@ test("#1 レイヤー非表示ノードへのジャンプはサイレント解�
   assert.equal(jumped, false);
   assert.equal(DL.hiddenLayerIds.has("l_hidden"), true);
   assert.equal(DL.visNodes.get("n_hid").hidden, true);
-  assert.ok(app.$("toast-msg").textContent.includes("解除して移動"));
+  const topToast = app.$("toast-top");
+  assert.ok(topToast && topToast.classList.contains("show"));
+  assert.equal(topToast.style.display, "flex");
+  assert.ok(app.$("toast-reveal-jump-btn"), "解除して移動ボタンがある");
+  assert.ok(app.$("toast-reveal-cancel-btn"), "キャンセルボタンがある");
 });
 
-test("#1 確認トーストの「解除して移動」で対象レイヤーのみ解除して遷移できる", async () => {
+test("#1 「キャンセル」を選ぶと状態を変更せず上部トーストを閉じる", async () => {
+  const app = await loadApp();
+  const DL = seedVisibilityGraph(app);
+
+  DL.jumpToElement("n_hid", { openInspector: true, silentToast: true });
+  app.$("toast-reveal-cancel-btn").click();
+
+  assert.equal(DL.hiddenLayerIds.has("l_hidden"), true);
+  assert.equal(DL.visNodes.get("n_hid").hidden, true);
+  assert.equal(DL.pendingRevealJump, null);
+  assert.equal(app.$("toast-top").classList.contains("show"), false);
+  assert.equal(app.$("toast-top").style.display, "none");
+});
+
+test("#1 「解除して移動」で対象レイヤーのみ解除して遷移できる", async () => {
   const app = await loadApp();
   const DL = seedVisibilityGraph(app);
   let inspectedId = null;
@@ -93,27 +111,38 @@ test("#1 確認トーストの「解除して移動」で対象レイヤーの�
   };
 
   DL.jumpToElement("n_hid", { openInspector: true, silentToast: true });
-  const btn = app.$("toast-reveal-jump-btn");
-  assert.ok(btn, "解除して移動ボタンが表示される");
-  btn.click();
+  app.$("toast-reveal-jump-btn").click();
 
   assert.equal(DL.hiddenLayerIds.has("l_hidden"), false);
   assert.equal(DL.visNodes.get("n_hid").hidden, false);
   assert.equal(inspectedId, "n_hid");
+  assert.equal(app.$("toast-top").classList.contains("show"), false);
+  assert.equal(app.$("toast-top").style.display, "none");
 });
 
-test("#1 検索で非表示ノードがヒットしてもサイレントに解除されない", async () => {
+test("#1 検索で非表示ノードがヒットすると一時表示＋上部トーストが出て、クリアで枠ごと消える", async () => {
   const app = await loadApp();
   const DL = seedVisibilityGraph(app);
 
   DL.performSearch("SecretRepo");
 
   assert.equal(DL.hiddenLayerIds.has("l_hidden"), true);
+  assert.equal(DL.visNodes.get("n_hid").hidden, false);
+  const topToast = app.$("toast-top");
+  assert.ok(topToast && topToast.classList.contains("show"));
+  assert.equal(topToast.style.display, "flex");
+  assert.ok(topToast.textContent.includes("一時的に表示"));
+
+  DL.clearSearch();
+
+  assert.equal(DL.hiddenLayerIds.has("l_hidden"), true);
   assert.equal(DL.visNodes.get("n_hid").hidden, true);
-  assert.ok(app.$("toast-msg").textContent.includes("解除して移動"));
+  assert.equal(topToast.classList.contains("show"), false);
+  assert.equal(topToast.style.display, "none");
+  assert.equal(topToast.textContent, "");
 });
 
-test("jumpToElement はエッジID指定で showEdgeInspector を呼び、silentToast/toastMessage を尊重する", async () => {
+test("jumpToElement はエッジID指定で showEdgeInspector を呼び、軽微な通知は下部トーストに出る", async () => {
   const app = await loadApp();
   const DL = seedVisibilityGraph(app);
   let edgeInspectedId = null;

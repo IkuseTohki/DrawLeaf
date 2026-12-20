@@ -1,5 +1,5 @@
 /**
- * 検索・ハイライト（非表示レイヤーノードの解除確認対応）・フォーカス巡回・フォーカスモード（1ホップ近傍 / 2点間パス統合）
+ * 検索・ハイライト（検索中のみ一時表示＆上部トースト通知）・フォーカス巡回・フォーカスモード
  */
 (function (DL) {
   "use strict";
@@ -17,6 +17,8 @@
   let isFocusingSearchResult = false;
   let focusedNodeSet = new Set();
   let focusedEdgeSet = new Set();
+  let tempRevealedNodeIds = new Set();
+  let isTempRevealToastVisible = false;
 
   DL.isFocusingSearchResult = function () {
     return isFocusingSearchResult;
@@ -27,6 +29,48 @@
   const searchClearBtn = document.getElementById("search-clear-btn");
   const btnOptCase = document.getElementById("btn-opt-case");
   const btnOptRegex = document.getElementById("btn-opt-regex");
+
+  function syncTempRevealToast() {
+    if (tempRevealedNodeIds.size > 0 && DL.currentSearchQuery) {
+      if (typeof DL.showToast === "function") {
+        DL.showToast(
+          "非表示のノードを一時的に表示しています。検索を閉じると元の非表示に戻ります。",
+          { placement: "top", persistent: true },
+        );
+      }
+      isTempRevealToastVisible = true;
+    } else if (isTempRevealToastVisible) {
+      if (typeof DL.hideToast === "function") {
+        DL.hideToast("top");
+      }
+      isTempRevealToastVisible = false;
+    }
+  }
+
+  function restoreTempRevealedNodes() {
+    if (tempRevealedNodeIds.size === 0) {
+      syncTempRevealToast();
+      return;
+    }
+    const updates = [];
+    tempRevealedNodeIds.forEach((id) => {
+      const node = (DL.docData.nodes || []).find((n) => n.id === id);
+      if (!node) return;
+      if (DL.visNodes && DL.visNodes.get(id)) {
+        updates.push({
+          id,
+          hidden: Boolean(
+            DL.hiddenLayerIds && DL.hiddenLayerIds.has(node.layer),
+          ),
+        });
+      }
+    });
+    tempRevealedNodeIds.clear();
+    if (updates.length > 0 && DL.visNodes) {
+      DL.visNodes.update(updates);
+    }
+    syncTempRevealToast();
+  }
 
   function syncFocusModeButton() {
     const btnFocusMode = document.getElementById("btn-focus-mode");
@@ -334,6 +378,7 @@
     if (!DL.currentSearchQuery) {
       searchCount.style.display = "none";
       searchClearBtn.style.display = "none";
+      restoreTempRevealedNodes();
       DL.updateGraphHighlighting();
       if (
         DL.network.getSelectedNodes().length === 0 &&
@@ -345,11 +390,15 @@
       return;
     }
 
+    // 検索条件が変わるたびに一時表示セットを再計算
+    tempRevealedNodeIds.clear();
+
     searchClearBtn.style.display = "inline";
     const matcher = buildMatcher(DL.currentSearchQuery);
     if (!matcher || matcher.isInvalidRegex) {
       searchCount.style.display = "inline";
       searchCount.textContent = "正規表現エラー";
+      syncTempRevealToast();
       DL.updateGraphHighlighting();
       if (DL.currentViewMode === "matrix") DL.renderMatrixTable();
       return;
@@ -437,7 +486,21 @@
       }
     });
 
+    // ヒットした非表示ノードを「検索中のみ」一時表示対象として記録
+    DL.matchedNodeIds.forEach((id) => {
+      const node = (DL.docData.nodes || []).find((n) => n.id === id);
+      if (
+        node &&
+        node.layer &&
+        DL.hiddenLayerIds &&
+        DL.hiddenLayerIds.has(node.layer)
+      ) {
+        tempRevealedNodeIds.add(id);
+      }
+    });
+
     DL.updateGraphHighlighting();
+    syncTempRevealToast();
     searchCount.style.display = "inline";
     if (DL.matchedNodeIds.length > 0) {
       focusMatchedNode(0);
@@ -489,35 +552,21 @@
     if (DL.matchedNodeIds.length === 0) return;
     const targetId = DL.matchedNodeIds[index];
     const node = (DL.docData.nodes || []).find((n) => n.id === targetId);
-    const visItem =
-      DL.visNodes && typeof DL.visNodes.get === "function"
-        ? DL.visNodes.get(targetId)
-        : null;
-    const hiddenByLayer = Boolean(
+    if (
       node &&
       node.layer &&
       DL.hiddenLayerIds &&
-      DL.hiddenLayerIds.has(node.layer),
-    );
-    const hiddenByVis = Boolean(visItem && visItem.hidden);
+      DL.hiddenLayerIds.has(node.layer)
+    ) {
+      tempRevealedNodeIds.add(targetId);
+      if (DL.visNodes && DL.visNodes.get(targetId)) {
+        DL.visNodes.update({ id: targetId, hidden: false });
+      }
+      syncTempRevealToast();
+    }
 
     searchCount.textContent = `${index + 1}/${DL.matchedNodeIds.length}`;
     DL.renderSearchResultsCard();
-
-    if (hiddenByLayer || hiddenByVis) {
-      if (typeof DL.promptHiddenElementJump === "function") {
-        DL.promptHiddenElementJump(
-          targetId,
-          {
-            hiddenByLayer,
-            hiddenByVis,
-            layerId: node ? node.layer : null,
-          },
-          { openInspector: false, silentToast: true },
-        );
-      }
-      return;
-    }
 
     DL.network.redraw();
     DL.network.focus(targetId, {
@@ -727,6 +776,7 @@
 
       if (isSearching) {
         const isMatched = DL.matchedNodeIds.includes(id);
+        const isTempRevealed = tempRevealedNodeIds.has(id);
         if (isMatched) {
           updates.push({
             id,
@@ -734,7 +784,7 @@
             color: { background: baseCfg.color.background, border: "#2563eb" },
             font: baseFont,
             opacity: 1.0,
-            hidden: Boolean(defaultHidden),
+            hidden: isTempRevealed ? false : Boolean(defaultHidden),
           });
         } else {
           updates.push({
