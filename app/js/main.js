@@ -434,32 +434,9 @@
         (a) => a.id === hitNodeId && a.kind === "portal",
       );
 
-      // Group 1: 接続・フォーカス・経路
-      addCtxItem("🔗 ここから接続", () => DL.toggleEdgeMode(true));
-      if (!DL.currentSearchQuery && typeof DL.setFocusMode === "function") {
-        const isCurrentFocus =
-          DL.focusModeActive &&
-          DL.focusSubMode === "neighborhood" &&
-          DL.focusCenterNodeId === hitNodeId;
-        addCtxItem(
-          isCurrentFocus
-            ? "🎯 フォーカスモード解除"
-            : "🎯 このノードにフォーカス",
-          () => DL.setFocusMode(!isCurrentFocus, hitNodeId),
-        );
-      }
-      if (typeof DL.setPathEndpoint === "function") {
-        addCtxItem("🚩 パスの始点に設定", () =>
-          DL.setPathEndpoint("start", hitNodeId),
-        );
-        addCtxItem("🏁 パスの終点に設定", () =>
-          DL.setPathEndpoint("end", hitNodeId),
-        );
-      }
-
-      // Group 2: 参照ジャンプ（ポータル / エイリアス元）
-      let hasJumpGroup = false;
       if (hitPortal) {
+        // ポータルはペア整合性を保つため、操作を接続・ペアジャンプ・削除に限定する
+        addCtxItem("🔗 ここから接続", () => DL.toggleEdgeMode(true));
         const peer =
           typeof DL.findPortalPeer === "function"
             ? DL.findPortalPeer(hitPortal)
@@ -467,42 +444,63 @@
         const destId = peer ? peer.id : hitPortal.peerId || hitPortal.targetId;
         if (destId) {
           addCtxSep();
-          hasJumpGroup = true;
           addCtxItem("🌀 ペア側へジャンプ", () =>
             DL.jumpToElement(destId, { sourceId: hitPortal.id }),
           );
         }
-      }
-      if (hitAliasTarget) {
-        const canonicalId =
-          typeof DL.resolveAliasTargetId === "function"
-            ? DL.resolveAliasTargetId(hitNodeId)
-            : hitAliasTarget;
-        if (!hasJumpGroup) {
-          addCtxSep();
-          hasJumpGroup = true;
-        }
-        addCtxItem("↗ 元要素へジャンプ", () =>
-          DL.jumpToElement(canonicalId, { sourceId: hitNodeId }),
-        );
-      }
-
-      // Group 3: 複製・エイリアス作成
-      addCtxSep();
-      if (hitPortal) {
-        addCtxItem("📋 ノードを複製", () => duplicateNode(hitNodeId));
+        addCtxSep();
+        addCtxItem("🗑 削除 (Del)", () => DL.deleteSelectedElements(), true);
       } else {
-        addCtxItem("📋 ノードを複製", () => duplicateNode(hitNodeId));
-        if (hitNode || hitEnt) {
-          addCtxItem("↪ この要素のエイリアスを作成", () =>
-            createAliasNode(hitNodeId),
+        // Group 1: 接続・フォーカス・経路
+        addCtxItem("🔗 ここから接続", () => DL.toggleEdgeMode(true));
+        if (!DL.currentSearchQuery && typeof DL.setFocusMode === "function") {
+          const isCurrentFocus =
+            DL.focusModeActive &&
+            DL.focusSubMode === "neighborhood" &&
+            DL.focusCenterNodeId === hitNodeId;
+          addCtxItem(
+            isCurrentFocus
+              ? "🎯 フォーカスモード解除"
+              : "🎯 このノードにフォーカス",
+            () => DL.setFocusMode(!isCurrentFocus, hitNodeId),
           );
         }
-      }
+        if (typeof DL.setPathEndpoint === "function") {
+          addCtxItem("🚩 パスの始点に設定", () =>
+            DL.setPathEndpoint("start", hitNodeId),
+          );
+          addCtxItem("🏁 パスの終点に設定", () =>
+            DL.setPathEndpoint("end", hitNodeId),
+          );
+        }
 
-      // Group 4: 削除
-      addCtxSep();
-      addCtxItem("🗑 削除 (Del)", () => DL.deleteSelectedElements(), true);
+        // Group 2: 参照ジャンプ（エイリアス元）
+        if (hitAliasTarget) {
+          const canonicalId =
+            typeof DL.resolveAliasTargetId === "function"
+              ? DL.resolveAliasTargetId(hitNodeId)
+              : hitAliasTarget;
+          addCtxSep();
+          addCtxItem("↗ 元要素へジャンプ", () =>
+            DL.jumpToElement(canonicalId, { sourceId: hitNodeId }),
+          );
+        }
+
+        // Group 3: 複製・エイリアス作成（エイリアス自身からは作成不可）
+        if (!hitAliasTarget) {
+          addCtxSep();
+          addCtxItem("📋 ノードを複製", () => duplicateNode(hitNodeId));
+          if (hitNode || hitEnt) {
+            addCtxItem("↪ この要素のエイリアスを作成", () =>
+              createAliasNode(hitNodeId),
+            );
+          }
+        }
+
+        // Group 4: 削除
+        addCtxSep();
+        addCtxItem("🗑 削除 (Del)", () => DL.deleteSelectedElements(), true);
+      }
     } else if (hitEdgeId) {
       DL.network.selectEdges([hitEdgeId]);
       DL.showEdgeInspector(hitEdgeId);
@@ -617,6 +615,14 @@
     const srcNode = DL.docData.nodes.find((n) => n.id === sourceId);
     const srcEnt = DL.docData.entities.find((e) => e.id === sourceId);
     const srcAnn = DL.docData.annotations.find((a) => a.id === sourceId);
+    // ポータルのペア情報やエイリアス参照の複製による不整合を防ぐ
+    if (
+      (srcNode && srcNode.aliasOf) ||
+      (srcEnt && srcEnt.aliasOf) ||
+      (srcAnn && srcAnn.kind === "portal")
+    ) {
+      return;
+    }
     const srcPos = DL.docData.layout.positions[sourceId] || { x: 0, y: 0 };
     const newPos = { x: srcPos.x + 40, y: srcPos.y + 40 };
 
@@ -864,7 +870,7 @@
     } else if (key === "e") {
       e.preventDefault();
       DL.toggleEdgeMode();
-    } else if (key === "Delete" || key === "Backspace") {
+    } else if (key === "delete" || key === "backspace") {
       e.preventDefault();
       DL.deleteSelectedElements();
     }

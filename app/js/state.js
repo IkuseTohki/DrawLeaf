@@ -239,26 +239,28 @@
     ];
     const byId = new Map(allItems.map((item) => [item.id, item]));
 
+    // 途中で aliasOf を削除すると後続要素の循環検出が崩れるため、先に全要素の正規化結果を計算してから反映する
+    const resolvedAliasMap = new Map();
     allItems.forEach((item) => {
       if (!item.aliasOf) {
-        delete item.aliasOf;
+        resolvedAliasMap.set(item.id, null);
         return;
       }
       // 自己参照の除去
       if (item.aliasOf === item.id) {
-        delete item.aliasOf;
+        resolvedAliasMap.set(item.id, null);
         return;
       }
       // 存在しない参照先の除去
       if (!byId.has(item.aliasOf)) {
-        delete item.aliasOf;
+        resolvedAliasMap.set(item.id, null);
         return;
       }
       // 異種コレクション間の参照は禁止 (nodes <-> entities)
       const selfIsNode = (target.nodes || []).some((n) => n.id === item.id);
       const tgtIsNode = (target.nodes || []).some((n) => n.id === item.aliasOf);
       if (selfIsNode !== tgtIsNode) {
-        delete item.aliasOf;
+        resolvedAliasMap.set(item.id, null);
         return;
       }
       // 多段チェーンのフラット化 & 循環検出
@@ -278,16 +280,83 @@
         cur = nextItem.aliasOf;
       }
       if (cycle || !cur || cur === item.id) {
-        delete item.aliasOf;
+        resolvedAliasMap.set(item.id, null);
       } else {
-        item.aliasOf = cur;
+        resolvedAliasMap.set(item.id, cur);
+      }
+    });
+
+    allItems.forEach((item) => {
+      const resolved = resolvedAliasMap.get(item.id);
+      if (resolved) {
+        item.aliasOf = resolved;
+      } else {
+        delete item.aliasOf;
       }
     });
     return target;
   };
 
-  DL.normalizeLoadedDocData = function (doc) {
-    return DL.normalizeAliases(doc);
+  DL.normalizeLoadedDocData = function (raw) {
+    const safeRaw = raw && typeof raw === "object" ? raw : {};
+    const defaultLayers = [
+      {
+        id: "layer_ctrl",
+        name: "Controller",
+        order: 1,
+        color: { background: "#dbeafe", border: "#2563eb", text: "#1e3a8a" },
+      },
+    ];
+    const layers =
+      Array.isArray(safeRaw.layers) && safeRaw.layers.length > 0
+        ? safeRaw.layers
+        : defaultLayers;
+    const validLayerIds = new Set(layers.map((l) => l.id));
+    const fallbackLayerId = layers[0].id;
+
+    const nodes = (Array.isArray(safeRaw.nodes) ? safeRaw.nodes : []).map(
+      (n) => ({
+        ...n,
+        layer: validLayerIds.has(n.layer) ? n.layer : fallbackLayerId,
+      }),
+    );
+
+    const rawLayout =
+      safeRaw.layout && typeof safeRaw.layout === "object"
+        ? safeRaw.layout
+        : {};
+
+    // 未知フィールドを失わないよう元オブジェクトを展開した上で主要配列・メタ情報のみ正規化する
+    const normalized = {
+      ...safeRaw,
+      version: safeRaw.version || "1.0",
+      meta: {
+        ...(safeRaw.meta && typeof safeRaw.meta === "object"
+          ? safeRaw.meta
+          : {}),
+        projectName: safeRaw.meta?.projectName || "Untitled",
+        createdAt: safeRaw.meta?.createdAt || new Date().toISOString(),
+        updatedAt: safeRaw.meta?.updatedAt || new Date().toISOString(),
+        description: safeRaw.meta?.description || "",
+      },
+      layers,
+      entities: Array.isArray(safeRaw.entities) ? safeRaw.entities : [],
+      nodes,
+      callEdges: Array.isArray(safeRaw.callEdges) ? safeRaw.callEdges : [],
+      crudEdges: Array.isArray(safeRaw.crudEdges) ? safeRaw.crudEdges : [],
+      annotations: Array.isArray(safeRaw.annotations)
+        ? safeRaw.annotations
+        : [],
+      layout: {
+        ...rawLayout,
+        positions:
+          rawLayout.positions && typeof rawLayout.positions === "object"
+            ? rawLayout.positions
+            : {},
+      },
+    };
+
+    return DL.normalizeAliases(normalized);
   };
 
   DL.markDirty = function (dirty = true) {

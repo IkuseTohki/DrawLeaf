@@ -211,50 +211,6 @@
     URL.revokeObjectURL(url);
   }
 
-  DL.normalizeLoadedDocData = function (raw) {
-    const defaultLayers = [
-      {
-        id: "layer_ctrl",
-        name: "Controller",
-        order: 1,
-        color: { background: "#dbeafe", border: "#2563eb", text: "#1e3a8a" },
-      },
-    ];
-    const layers =
-      Array.isArray(raw.layers) && raw.layers.length > 0
-        ? raw.layers
-        : defaultLayers;
-    const validLayerIds = new Set(layers.map((l) => l.id));
-    const fallbackLayerId = layers[0].id;
-
-    const nodes = (Array.isArray(raw.nodes) ? raw.nodes : []).map((n) => ({
-      ...n,
-      layer: validLayerIds.has(n.layer) ? n.layer : fallbackLayerId,
-    }));
-
-    return {
-      version: raw.version || "1.0",
-      meta: {
-        projectName: raw.meta?.projectName || "Untitled",
-        createdAt: raw.meta?.createdAt || new Date().toISOString(),
-        updatedAt: raw.meta?.updatedAt || new Date().toISOString(),
-        description: raw.meta?.description || "",
-      },
-      layers,
-      entities: Array.isArray(raw.entities) ? raw.entities : [],
-      nodes,
-      callEdges: Array.isArray(raw.callEdges) ? raw.callEdges : [],
-      crudEdges: Array.isArray(raw.crudEdges) ? raw.crudEdges : [],
-      annotations: Array.isArray(raw.annotations) ? raw.annotations : [],
-      layout: {
-        positions:
-          raw.layout && typeof raw.layout.positions === "object"
-            ? raw.layout.positions
-            : {},
-      },
-    };
-  };
-
   // JSON保存（明示保存後は自動保存ドラフトをクリア）
   document.getElementById("btn-save-json").addEventListener("click", () => {
     DL.syncAllPositions();
