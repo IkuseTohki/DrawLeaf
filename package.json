@@ -1,0 +1,22 @@
+{
+  "name": "drawleaf",
+  "private": true,
+  "version": "0.1.0",
+  "description": "コールグラフとCRUDのモデリングツール",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "serve": "python3 -m http.server 8000 --directory app",
+    "check": "node scripts/check.js",
+    "test": "node --test \"tests/*.test.js\"",
+    "format": "prettier --write \"app/js/**/*.js\" \"tests/**/*.js\" \"scripts/**/*.js\"",
+    "format:check": "prettier --check \"app/js/**/*.js\" \"tests/**/*.js\" \"scripts/**/*.js\"",
+    "verify": "npm run check && npm run format:check && npm test"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.0",
+    "prettier": "^3.0.0"
+  }
+}

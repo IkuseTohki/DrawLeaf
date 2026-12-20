@@ -1,0 +1,21 @@
+# Windows の CRLF による整形チェック失敗を防ぐため LF に統一
+* text=auto eol=lf
+
+# 開発用ファイルは GitHub の自動ソース ZIP および git archive から除外する
+# ※ LICENSE・README.md・app/ は配布物・ライセンス要件のため除外しない
+.github export-ignore
+tests export-ignore
+scripts export-ignore
+docs export-ignore
+.claude export-ignore
+.editorconfig export-ignore
+.prettierrc export-ignore
+.prettierignore export-ignore
+.gitignore export-ignore
+.gitattributes export-ignore
+package.json export-ignore
+package-lock.json export-ignore
+AGENTS.md export-ignore
+CLAUDE.md export-ignore
+GEMINI.md export-ignore
+*.bat export-ignore
