@@ -48,27 +48,85 @@
       });
   });
 
+  // エイリアスIDをオリジナル（カノニカル）IDへ解決するヘルパー
+  function resolveCanonicalId(id, itemMap) {
+    const visited = new Set();
+    let curId = id;
+    while (curId && !visited.has(curId)) {
+      visited.add(curId);
+      const item = itemMap.get(curId);
+      if (item && item.aliasOf && itemMap.has(item.aliasOf)) {
+        curId = item.aliasOf;
+      } else {
+        break;
+      }
+    }
+    return curId;
+  }
+
   function getMatrixData() {
     const hasQuery = Boolean(DL.currentSearchQuery);
-    const displayNodes = hasQuery
-      ? DL.docData.nodes.filter((n) => DL.matchedNodeIds.includes(n.id))
-      : DL.docData.nodes;
-    const displayEntities = hasQuery
-      ? DL.docData.entities.filter((e) => DL.matchedNodeIds.includes(e.id))
-      : DL.docData.entities;
+    const nodeMap = new Map(DL.docData.nodes.map((n) => [n.id, n]));
+    const entityMap = new Map(DL.docData.entities.map((e) => [e.id, e]));
+
+    // 検索時はヒットしたノード／エンティティのオリジナルIDも含める
+    const matchedNodeCanonicalIds = new Set();
+    const matchedEntityCanonicalIds = new Set();
+    if (hasQuery) {
+      DL.matchedNodeIds.forEach((id) => {
+        if (nodeMap.has(id)) {
+          matchedNodeCanonicalIds.add(resolveCanonicalId(id, nodeMap));
+        }
+        if (entityMap.has(id)) {
+          matchedEntityCanonicalIds.add(resolveCanonicalId(id, entityMap));
+        }
+      });
+    }
+
+    // オリジナル（非エイリアス）のみを列・行の代表として抽出
+    const displayNodes = DL.docData.nodes.filter((n) => {
+      if (n.aliasOf && nodeMap.has(n.aliasOf)) return false;
+      return !hasQuery || matchedNodeCanonicalIds.has(n.id);
+    });
+    const displayEntities = DL.docData.entities.filter((e) => {
+      if (e.aliasOf && entityMap.has(e.aliasOf)) return false;
+      return !hasQuery || matchedEntityCanonicalIds.has(e.id);
+    });
+
     const methods = displayNodes.filter((n) => n.kind !== "property");
     const entities = DL.matrixFilter === "props" ? [] : displayEntities;
     const props =
       DL.matrixFilter === "tables"
         ? []
         : displayNodes.filter((n) => n.kind === "property");
-    return { methods, entities, props };
+
+    // nodeId / entityId をオリジナルIDへ統合して CRUD 操作を集約
+    const aggregatedOps = new Map();
+    DL.docData.crudEdges.forEach((c) => {
+      const mId = resolveCanonicalId(c.nodeId, nodeMap);
+      const tId = entityMap.has(c.entityId)
+        ? resolveCanonicalId(c.entityId, entityMap)
+        : resolveCanonicalId(c.entityId, nodeMap);
+      const key = `${mId}::${tId}`;
+      let opSet = aggregatedOps.get(key);
+      if (!opSet) {
+        opSet = new Set();
+        aggregatedOps.set(key, opSet);
+      }
+      if (Array.isArray(c.actions)) {
+        c.actions.forEach((a) => {
+          if (a && a.type) opSet.add(a.type);
+        });
+      }
+    });
+
+    return { methods, entities, props, aggregatedOps };
   }
 
   DL.renderMatrixTable = function () {
     const table = document.getElementById("matrix-table-dom");
     table.innerHTML = "";
-    const { methods, entities, props } = getMatrixData();
+    const { methods, entities, props, aggregatedOps } = getMatrixData();
 
     if (methods.length === 0 || (entities.length === 0 && props.length === 0)) {
       table.innerHTML = `<tr><td style="padding:28px; text-align:center; color:#94a3b8;">表示するメソッドまたは対象（テーブル/プロパティ）がありません</td></tr>`;
@@ -94,11 +152,8 @@
       tbody += `<tr><td><strong>${DL.escapeHtml(sig)}</strong> <span style="font-size:0.7rem; background:${layerBg}; color:${layerText}; padding:2px 6px; border-radius:4px; margin-left:4px;">${DL.escapeHtml(layer?.name || "")}</span></td>`;
 
       entities.forEach((ent) => {
-        const crud = DL.docData.crudEdges.find(
-          (c) => c.nodeId === m.id && c.entityId === ent.id,
-        );
-        if (crud) {
-          const ops = new Set(crud.actions.map((a) => a.type));
+        const ops = aggregatedOps.get(`${m.id}::${ent.id}`);
+        if (ops && ops.size > 0) {
           let b = "";
           if (ops.has("CREATE"))
             b += `<span class="crud-badge badge-c">C</span>`;
@@ -114,11 +169,8 @@
       });
 
       props.forEach((prop) => {
-        const crud = DL.docData.crudEdges.find(
-          (c) => c.nodeId === m.id && c.entityId === prop.id,
-        );
-        if (crud) {
-          const ops = new Set(crud.actions.map((a) => a.type));
+        const ops = aggregatedOps.get(`${m.id}::${prop.id}`);
+        if (ops && ops.size > 0) {
           let b = "";
           if (ops.has("READ"))
             b += `<span class="crud-badge badge-r" style="background:#e0e7ff; color:#3730a3;">R</span>`;
@@ -309,8 +361,21 @@
     }, "image/png");
   }
 
+  function formatAggregatedOpsForExport(ops) {
+    if (!ops || ops.size === 0) return "";
+    const order = ["CREATE", "READ", "UPDATE", "DELETE"];
+    const result = [];
+    order.forEach((type) => {
+      if (ops.has(type)) result.push(type[0]);
+    });
+    ops.forEach((type) => {
+      if (!order.includes(type) && type) result.push(type[0]);
+    });
+    return result.join(",");
+  }
+
   function buildMatrixRowsArray() {
-    const { methods, entities, props } = getMatrixData();
+    const { methods, entities, props, aggregatedOps } = getMatrixData();
     const header = [
       "メソッド",
       "レイヤー",
@@ -325,23 +390,15 @@
         layer ? layer.name : "",
       ];
       entities.forEach((ent) => {
-        const crud = DL.docData.crudEdges.find(
-          (c) => c.nodeId === m.id && c.entityId === ent.id,
-        );
         row.push(
-          crud
-            ? Array.from(new Set(crud.actions.map((a) => a.type[0]))).join(",")
-            : "",
+          formatAggregatedOpsForExport(aggregatedOps.get(`${m.id}::${ent.id}`)),
         );
       });
       props.forEach((prop) => {
-        const crud = DL.docData.crudEdges.find(
-          (c) => c.nodeId === m.id && c.entityId === prop.id,
-        );
         row.push(
-          crud
-            ? Array.from(new Set(crud.actions.map((a) => a.type[0]))).join(",")
-            : "",
+          formatAggregatedOpsForExport(
+            aggregatedOps.get(`${m.id}::${prop.id}`),
+          ),
         );
       });
       rows.push(row);
