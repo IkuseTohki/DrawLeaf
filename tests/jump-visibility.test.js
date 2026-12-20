@@ -39,6 +39,14 @@ function seedVisibilityGraph(app) {
         kind: "method",
       },
       {
+        id: "n_alias",
+        name: "Entry",
+        container: "Ctrl",
+        layer: "l_visible",
+        kind: "method",
+        aliasOf: "n_vis",
+      },
+      {
         id: "n_hid",
         name: "SecretRepo",
         container: "Repo",
@@ -59,6 +67,7 @@ function seedVisibilityGraph(app) {
     layout: {
       positions: {
         n_vis: { x: 0, y: 0 },
+        n_alias: { x: 40, y: 0 },
         n_hid: { x: 100, y: 0 },
         n_hid2: { x: 200, y: 0 },
       },
@@ -69,7 +78,7 @@ function seedVisibilityGraph(app) {
   return DL;
 }
 
-test("#1 非表示ノードへのジャンプは上部トーストで「解除して移動」と「キャンセル」を提示する", async () => {
+test("非表示ノードへのジャンプは上部トーストで「解除して移動」と「キャンセル」を提示する", async () => {
   const app = await loadApp();
   const DL = seedVisibilityGraph(app);
 
@@ -88,7 +97,7 @@ test("#1 非表示ノードへのジャンプは上部トーストで「解除�
   assert.ok(app.$("toast-reveal-cancel-btn"), "キャンセルボタンがある");
 });
 
-test("#1 「キャンセル」を選ぶと状態を変更せず上部トーストを閉じる", async () => {
+test("「キャンセル」を選ぶと状態を変更せず上部トーストを閉じる", async () => {
   const app = await loadApp();
   const DL = seedVisibilityGraph(app);
 
@@ -102,7 +111,7 @@ test("#1 「キャンセル」を選ぶと状態を変更せず上部トース�
   assert.equal(app.$("toast-top").style.display, "none");
 });
 
-test("#1 「解除して移動」で対象レイヤーのみ解除して遷移できる", async () => {
+test("「解除して移動」で対象レイヤーのみ解除して遷移できる", async () => {
   const app = await loadApp();
   const DL = seedVisibilityGraph(app);
   let inspectedId = null;
@@ -120,7 +129,7 @@ test("#1 「解除して移動」で対象レイヤーのみ解除して遷移�
   assert.equal(app.$("toast-top").style.display, "none");
 });
 
-test("#1 検索で非表示ノードがヒットすると一時表示＋上部トーストが出て、クリアで枠ごと消える", async () => {
+test("検索で非表示ノードがヒットすると一時表示＋上部トーストが出て、クリアで枠ごと消える", async () => {
   const app = await loadApp();
   const DL = seedVisibilityGraph(app);
 
@@ -142,7 +151,7 @@ test("#1 検索で非表示ノードがヒットすると一時表示＋上部�
   assert.equal(topToast.textContent, "");
 });
 
-test("#1 検索入力欄にフォーカスがなくても Esc で検索条件がクリアされ一時表示と上部トーストが解除される", async () => {
+test("検索入力欄にフォーカスがなくても Esc で検索条件がクリアされ一時表示と上部トーストが解除される", async () => {
   const app = await loadApp();
   const DL = seedVisibilityGraph(app);
   const searchInput = app.$("search-input");
@@ -185,4 +194,39 @@ test("jumpToElement はエッジID指定で showEdgeInspector を呼び、軽微
   assert.equal(ok, true);
   assert.equal(edgeInspectedId, "e_call");
   assert.equal(app.$("toast-msg").textContent, "エッジへ移動");
+});
+
+test("jumpToElement は silentToast: true でトーストを表示せず、toastMessage を尊重する", async () => {
+  const app = await loadApp();
+  const DL = seedVisibilityGraph(app);
+
+  DL.showToast("事前通知");
+  assert.equal(app.$("toast-msg").textContent, "事前通知");
+
+  const okSilent = DL.jumpToElement("n_vis", {
+    openInspector: false,
+    silentToast: true,
+  });
+  assert.equal(okSilent, true);
+  assert.equal(app.$("toast-msg").classList.contains("show"), false);
+
+  const okCustom = DL.jumpToElement("n_vis", {
+    openInspector: false,
+    toastMessage: "テスト",
+  });
+  assert.equal(okCustom, true);
+  assert.equal(app.$("toast-msg").textContent, "テスト");
+});
+
+test("エイリアス元へのジャンプでは「元要素へジャンプしました」と表示される", async () => {
+  const app = await loadApp();
+  const DL = seedVisibilityGraph(app);
+
+  const ok = DL.jumpToElement("n_vis", {
+    sourceId: "n_alias",
+    jumpKind: "alias",
+    openInspector: false,
+  });
+  assert.equal(ok, true);
+  assert.equal(app.$("toast-msg").textContent, "元要素へジャンプしました");
 });

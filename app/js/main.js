@@ -176,7 +176,10 @@
             : null;
         const destId = peer ? peer.id : ann.peerId || ann.targetId;
         if (destId) {
-          DL.jumpToElement(destId, { sourceId: ann.id });
+          DL.jumpToElement(destId, {
+            sourceId: ann.id,
+            toastMessage: "ペア側へジャンプしました",
+          });
           return;
         }
       }
@@ -408,6 +411,28 @@
 
   DL.promptHiddenElementJump = promptRevealAndJump;
 
+  function resolveDefaultJumpMessage(targetId, options) {
+    if (typeof options.toastMessage === "string") {
+      return options.toastMessage;
+    }
+    if (options.jumpKind === "portal") {
+      return "ペア側へジャンプしました";
+    }
+    if (options.jumpKind === "alias") {
+      return "元要素へジャンプしました";
+    }
+    const isCallEdge = (DL.docData.callEdges || []).some(
+      (e) => e.id === targetId,
+    );
+    const isCrudEdge = (DL.docData.crudEdges || []).some(
+      (e) => e.id === targetId,
+    );
+    if (isCallEdge || isCrudEdge) {
+      return "エッジへジャンプしました";
+    }
+    return "要素へジャンプしました";
+  }
+
   DL.jumpToElement = function (targetId, options = {}) {
     if (!targetId) return false;
     const isNode = (DL.docData.nodes || []).some((n) => n.id === targetId);
@@ -474,12 +499,16 @@
       }
     }
 
-    if (!options.silentToast) {
-      const msg =
-        typeof options.toastMessage === "string"
-          ? options.toastMessage
-          : "ペア側へジャンプしました";
-      DL.showToast(msg);
+    const placement = options.toastPlacement === "top" ? "top" : "bottom";
+    if (options.silentToast) {
+      if (typeof DL.hideToast === "function") {
+        DL.hideToast(placement);
+      }
+    } else {
+      const msg = resolveDefaultJumpMessage(targetId, options);
+      if (msg) {
+        DL.showToast(msg, { placement });
+      }
     }
     return true;
   };
@@ -571,7 +600,10 @@
         if (destId) {
           addCtxSep();
           addCtxItem("🌀 ペア側へジャンプ", () =>
-            DL.jumpToElement(destId, { sourceId: hitPortal.id }),
+            DL.jumpToElement(destId, {
+              sourceId: hitPortal.id,
+              jumpKind: "portal",
+            }),
           );
         }
         addCtxSep();
@@ -606,7 +638,10 @@
               : hitAliasTarget;
           addCtxSep();
           addCtxItem("↗ 元要素へジャンプ", () =>
-            DL.jumpToElement(canonicalId, { sourceId: hitNodeId }),
+            DL.jumpToElement(canonicalId, {
+              sourceId: hitNodeId,
+              jumpKind: "alias",
+            }),
           );
         }
 
