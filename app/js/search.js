@@ -1,5 +1,5 @@
 /**
- * 検索・ハイライト（非表示レイヤーノードの一時表示対応）・フォーカス巡回・フォーカスモード（1ホップ近傍 / 2点間パス統合）
+ * 検索・ハイライト（非表示レイヤーノードの解除確認対応）・フォーカス巡回・フォーカスモード（1ホップ近傍 / 2点間パス統合）
  */
 (function (DL) {
   "use strict";
@@ -488,7 +488,37 @@
   function focusMatchedNode(index) {
     if (DL.matchedNodeIds.length === 0) return;
     const targetId = DL.matchedNodeIds[index];
-    DL.visNodes.update({ id: targetId, hidden: false });
+    const node = (DL.docData.nodes || []).find((n) => n.id === targetId);
+    const visItem =
+      DL.visNodes && typeof DL.visNodes.get === "function"
+        ? DL.visNodes.get(targetId)
+        : null;
+    const hiddenByLayer = Boolean(
+      node &&
+      node.layer &&
+      DL.hiddenLayerIds &&
+      DL.hiddenLayerIds.has(node.layer),
+    );
+    const hiddenByVis = Boolean(visItem && visItem.hidden);
+
+    searchCount.textContent = `${index + 1}/${DL.matchedNodeIds.length}`;
+    DL.renderSearchResultsCard();
+
+    if (hiddenByLayer || hiddenByVis) {
+      if (typeof DL.promptHiddenElementJump === "function") {
+        DL.promptHiddenElementJump(
+          targetId,
+          {
+            hiddenByLayer,
+            hiddenByVis,
+            layerId: node ? node.layer : null,
+          },
+          { openInspector: false, silentToast: true },
+        );
+      }
+      return;
+    }
+
     DL.network.redraw();
     DL.network.focus(targetId, {
       scale: 1.1,
@@ -503,9 +533,6 @@
         isFocusingSearchResult = false;
       }, 0);
     }
-
-    searchCount.textContent = `${index + 1}/${DL.matchedNodeIds.length}`;
-    DL.renderSearchResultsCard();
   }
 
   function applyEdgeFocusStyles(pathResult = null) {
@@ -707,7 +734,7 @@
             color: { background: baseCfg.color.background, border: "#2563eb" },
             font: baseFont,
             opacity: 1.0,
-            hidden: false,
+            hidden: Boolean(defaultHidden),
           });
         } else {
           updates.push({

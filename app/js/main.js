@@ -321,21 +321,128 @@
     });
   };
 
+  function getHiddenReasonForNode(targetId) {
+    const node = (DL.docData.nodes || []).find((n) => n.id === targetId);
+    const hiddenByLayer = Boolean(
+      node &&
+      node.layer &&
+      DL.hiddenLayerIds &&
+      DL.hiddenLayerIds.has(node.layer),
+    );
+    const visItem =
+      DL.visNodes && typeof DL.visNodes.get === "function"
+        ? DL.visNodes.get(targetId)
+        : null;
+    const hiddenByVis = Boolean(visItem && visItem.hidden);
+    if (!hiddenByLayer && !hiddenByVis) return null;
+    return {
+      hiddenByLayer,
+      hiddenByVis,
+      layerId: node ? node.layer : null,
+    };
+  }
+
+  function revealHiddenNodeOnly(targetId, reason) {
+    if (reason && reason.hiddenByLayer && reason.layerId && DL.hiddenLayerIds) {
+      DL.hiddenLayerIds.delete(reason.layerId);
+      if (typeof DL.renderLayerDrawer === "function") {
+        DL.renderLayerDrawer();
+      }
+    }
+    if (DL.visNodes && typeof DL.visNodes.update === "function") {
+      DL.visNodes.update({ id: targetId, hidden: false });
+    }
+    if (DL.network && typeof DL.network.redraw === "function") {
+      DL.network.redraw();
+    }
+  }
+
+  function promptRevealAndJump(targetId, reason, options) {
+    const el = document.getElementById("toast-msg");
+    const label = reason.hiddenByLayer ? "レイヤー非表示" : "非表示状態";
+    const msg = `対象は${label}です — 解除して移動`;
+    if (el) {
+      el.innerHTML = "";
+      const textSpan = document.createElement("span");
+      textSpan.textContent = `${msg} `;
+      const actionBtn = document.createElement("button");
+      actionBtn.type = "button";
+      actionBtn.id = "toast-reveal-jump-btn";
+      actionBtn.textContent = "解除して移動";
+      actionBtn.style.marginLeft = "8px";
+      actionBtn.style.textDecoration = "underline";
+      actionBtn.style.background = "transparent";
+      actionBtn.style.border = "none";
+      actionBtn.style.color = "#93c5fd";
+      actionBtn.style.fontWeight = "700";
+      actionBtn.style.cursor = "pointer";
+      actionBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        el.classList.remove("show");
+        revealHiddenNodeOnly(targetId, reason);
+        DL.jumpToElement(targetId, {
+          ...options,
+          _skipHiddenPrompt: true,
+        });
+      });
+      el.appendChild(textSpan);
+      el.appendChild(actionBtn);
+      el.classList.add("show");
+    } else if (typeof DL.showToast === "function") {
+      DL.showToast(msg);
+    }
+    DL.pendingRevealJump = {
+      targetId,
+      reason,
+      options: { ...options, _skipHiddenPrompt: true },
+      confirmAndJump: () => {
+        if (el) el.classList.remove("show");
+        revealHiddenNodeOnly(targetId, reason);
+        return DL.jumpToElement(targetId, {
+          ...options,
+          _skipHiddenPrompt: true,
+        });
+      },
+    };
+    return false;
+  }
+
+  DL.promptHiddenElementJump = promptRevealAndJump;
+
   DL.jumpToElement = function (targetId, options = {}) {
     if (!targetId) return false;
-    const exists =
-      (DL.docData.nodes || []).some((n) => n.id === targetId) ||
-      (DL.docData.entities || []).some((e) => e.id === targetId) ||
-      (DL.docData.annotations || []).some((a) => a.id === targetId);
-    if (!exists) {
-      DL.showToast("ジャンプ先の要素が見つかりません");
+    const isNode = (DL.docData.nodes || []).some((n) => n.id === targetId);
+    const isEntity = (DL.docData.entities || []).some((e) => e.id === targetId);
+    const isAnnotation = (DL.docData.annotations || []).some(
+      (a) => a.id === targetId,
+    );
+    const isCallEdge = (DL.docData.callEdges || []).some(
+      (e) => e.id === targetId,
+    );
+    const isCrudEdge = (DL.docData.crudEdges || []).some(
+      (e) => e.id === targetId,
+    );
+
+    if (!isNode && !isEntity && !isAnnotation && !isCallEdge && !isCrudEdge) {
+      if (!options.silentToast) {
+        DL.showToast("ジャンプ先の要素が見つかりません");
+      }
       return false;
     }
+
+    const isEdge = isCallEdge || isCrudEdge;
+    if (!isEdge && !options._skipHiddenPrompt) {
+      const reason = getHiddenReasonForNode(targetId);
+      if (reason) {
+        return promptRevealAndJump(targetId, reason, options);
+      }
+    }
+
     try {
       const viewPos = DL.network.getViewPosition();
       const scale = DL.network.getScale();
       const selectedNodes = DL.network.getSelectedNodes();
-      if (typeof DL.pushJumpHistory === "function")
+      if (typeof DL.pushJumpHistory === "function") {
         DL.pushJumpHistory({
           x: viewPos.x,
           y: viewPos.y,
@@ -343,17 +450,38 @@
           selectedNodes,
           sourceId: options.sourceId || null,
         });
+      }
     } catch (e) {}
-    if (DL.visNodes.get(targetId)) {
-      DL.network.selectNodes([targetId]);
-      DL.network.focus(targetId, {
-        scale: Math.max(DL.network.getScale(), 1.0),
-        animation: true,
-      });
+
+    const shouldOpenInspector = options.openInspector !== false;
+
+    if (isEdge) {
+      if (DL.visEdges && DL.visEdges.get(targetId)) {
+        DL.network.selectEdges([targetId]);
+      }
+      if (shouldOpenInspector && typeof DL.showEdgeInspector === "function") {
+        DL.showEdgeInspector(targetId);
+      }
+    } else {
+      if (DL.visNodes && DL.visNodes.get(targetId)) {
+        DL.network.selectNodes([targetId]);
+        DL.network.focus(targetId, {
+          scale: Math.max(DL.network.getScale(), 1.0),
+          animation: true,
+        });
+      }
+      if (shouldOpenInspector && typeof DL.showNodeInspector === "function") {
+        DL.showNodeInspector(targetId);
+      }
     }
-    if (typeof DL.showNodeInspector === "function")
-      DL.showNodeInspector(targetId);
-    DL.showToast("ペア側へジャンプしました");
+
+    if (!options.silentToast) {
+      const msg =
+        typeof options.toastMessage === "string"
+          ? options.toastMessage
+          : "ペア側へジャンプしました";
+      DL.showToast(msg);
+    }
     return true;
   };
 
@@ -435,7 +563,6 @@
       );
 
       if (hitPortal) {
-        // ポータルはペア整合性を保つため、操作を接続・ペアジャンプ・削除に限定する
         addCtxItem("🔗 ここから接続", () => DL.toggleEdgeMode(true));
         const peer =
           typeof DL.findPortalPeer === "function"
@@ -451,7 +578,6 @@
         addCtxSep();
         addCtxItem("🗑 削除 (Del)", () => DL.deleteSelectedElements(), true);
       } else {
-        // Group 1: 接続・フォーカス・経路
         addCtxItem("🔗 ここから接続", () => DL.toggleEdgeMode(true));
         if (!DL.currentSearchQuery && typeof DL.setFocusMode === "function") {
           const isCurrentFocus =
@@ -474,7 +600,6 @@
           );
         }
 
-        // Group 2: 参照ジャンプ（エイリアス元）
         if (hitAliasTarget) {
           const canonicalId =
             typeof DL.resolveAliasTargetId === "function"
@@ -486,7 +611,6 @@
           );
         }
 
-        // Group 3: 複製・エイリアス作成（エイリアス自身からは作成不可）
         if (!hitAliasTarget) {
           addCtxSep();
           addCtxItem("📋 ノードを複製", () => duplicateNode(hitNodeId));
@@ -497,7 +621,6 @@
           }
         }
 
-        // Group 4: 削除
         addCtxSep();
         addCtxItem("🗑 削除 (Del)", () => DL.deleteSelectedElements(), true);
       }
@@ -516,7 +639,6 @@
         true,
       );
     } else {
-      // Group 1: 新規作成
       addCtxItem("＋ ここにメソッドを追加", () => {
         DL.pendingSpawnPos = {
           x: Math.round(canvasPos.x),
@@ -546,7 +668,6 @@
         DL.openAnnotationModal("note");
       });
 
-      // Group 2: ビュー操作
       addCtxSep();
       addCtxItem("📐 自動階層整列", () => btnAutoLayout.click());
       addCtxItem("⊡ 全体を画面に収める", () =>
@@ -615,7 +736,6 @@
     const srcNode = DL.docData.nodes.find((n) => n.id === sourceId);
     const srcEnt = DL.docData.entities.find((e) => e.id === sourceId);
     const srcAnn = DL.docData.annotations.find((a) => a.id === sourceId);
-    // ポータルのペア情報やエイリアス参照の複製による不整合を防ぐ
     if (
       (srcNode && srcNode.aliasOf) ||
       (srcEnt && srcEnt.aliasOf) ||
