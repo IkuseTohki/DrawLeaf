@@ -513,6 +513,30 @@
     return true;
   };
 
+  DL.syncLayerVisibilityState = function (extraHiddenNodeIds = null) {
+    if (!DL.visNodes || typeof DL.visNodes.update !== "function") return;
+    const hiddenLayers = DL.hiddenLayerIds || new Set();
+    const extraHidden = extraHiddenNodeIds || new Set();
+    const updates = [];
+
+    (DL.docData.nodes || []).forEach((node) => {
+      const shouldHide =
+        hiddenLayers.has(node.layer) || extraHidden.has(node.id);
+      const cur =
+        typeof DL.visNodes.get === "function" ? DL.visNodes.get(node.id) : null;
+      if (cur && cur.hidden !== shouldHide) {
+        updates.push({ id: node.id, hidden: shouldHide });
+      }
+    });
+
+    if (updates.length > 0) {
+      DL.visNodes.update(updates);
+    }
+    if (DL.network && typeof DL.network.redraw === "function") {
+      DL.network.redraw();
+    }
+  };
+
   DL.renderFromData = function (fitView = true) {
     DL.visNodes.clear();
     DL.visEdges.clear();
