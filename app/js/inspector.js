@@ -303,10 +303,51 @@
     DL.syncInspectorCarouselHeight();
   };
 
+  function lockAliasControls(selectors) {
+    selectors.forEach((sel) => {
+      const el = inspectorBody.querySelector(sel);
+      if (!el) return;
+      el.disabled = true;
+      el.setAttribute("aria-disabled", "true");
+      el.style.pointerEvents = "none";
+      el.style.cursor = "not-allowed";
+      el.style.opacity = "0.65";
+    });
+  }
+
+  function syncAliasesVis(canonicalId, isEntity = false) {
+    if (typeof DL.getAliasesOf !== "function") return;
+    const aliases = DL.getAliasesOf(canonicalId);
+    if (!aliases || aliases.length === 0) return;
+    const updates = aliases
+      .filter((a) => DL.visNodes && DL.visNodes.get(a.id))
+      .map((a) => {
+        const cfg = isEntity
+          ? DL.createVisEntityConfig(a, null)
+          : DL.createVisNodeConfig(a, null);
+        return {
+          id: a.id,
+          label: cfg.label,
+          color: cfg.color,
+          font: cfg.font,
+          ...(isEntity ? {} : { hidden: cfg.hidden }),
+        };
+      });
+    if (updates.length > 0) {
+      DL.visNodes.update(updates);
+    }
+  }
+
   function renderPropertyEditor(node, layerOpts) {
     mainTitleText = "🏷️ プロパティ編集";
     if (activeSlide === "main") inspectorTitle.textContent = mainTitleText;
+    const isAlias = Boolean(node.aliasOf);
+    const viewNode =
+      isAlias && typeof DL.getEffectiveNodeData === "function"
+        ? DL.getEffectiveNodeData(node)
+        : node;
     inspectorBody.innerHTML = `
+      ${isAlias ? `<div class="info-value" style="color:#b45309; background:#fef3c7; padding:6px 8px; border-radius:6px;">エイリアスのためノード情報は編集できません。元要素で編集してください。</div>` : ""}
       <div class="info-group"><span class="info-label">所属クラス (Container)</span><input class="insp-input" id="insp-container"></div>
       <div class="info-group"><span class="info-label">フィールド名</span><input class="insp-input" id="insp-name"></div>
       <div class="info-group"><span class="info-label">型名</span><input class="insp-input" id="insp-proptype"></div>
@@ -322,18 +363,35 @@
       <div class="info-group"><span class="info-label">詳細メモ (グラフ非表示)</span><textarea class="insp-textarea" id="insp-desc" rows="2" placeholder="設計補足メモ..."></textarea></div>
       <button class="btn btn-primary" id="btn-save-prop-insp" style="align-self:flex-start;">変更を反映</button>
     `;
-    inspectorBody.querySelector("#insp-container").value = node.container || "";
-    inspectorBody.querySelector("#insp-name").value = node.name || "";
+    inspectorBody.querySelector("#insp-container").value =
+      viewNode.container || "";
+    inspectorBody.querySelector("#insp-name").value = viewNode.name || "";
     inspectorBody.querySelector("#insp-proptype").value =
-      node.propertyType || "";
+      viewNode.propertyType || "";
     inspectorBody.querySelector("#insp-vis").value =
-      node.visibility || "private";
+      viewNode.visibility || "private";
     inspectorBody.querySelector("#insp-layer").value = node.layer || "";
-    inspectorBody.querySelector("#insp-desc").value = node.description || "";
+    inspectorBody.querySelector("#insp-desc").value =
+      viewNode.description || "";
+    if (isAlias) {
+      lockAliasControls([
+        "#insp-container",
+        "#insp-name",
+        "#insp-proptype",
+        "#insp-vis",
+        "#insp-layer",
+        "#insp-desc",
+        "#btn-save-prop-insp",
+      ]);
+    }
 
     inspectorBody
       .querySelector("#btn-save-prop-insp")
       .addEventListener("click", () => {
+        if (isAlias) {
+          DL.showToast("エイリアスのため編集できません");
+          return;
+        }
         const containerEl = inspectorBody.querySelector("#insp-container");
         const nameEl = inspectorBody.querySelector("#insp-name");
         const newContainer = containerEl.value.trim();
@@ -370,6 +428,7 @@
           font: cfg.font,
           hidden: cfg.hidden,
         });
+        syncAliasesVis(node.id, false);
         DL.renderLayerDrawer();
         DL.showToast("プロパティを更新しました");
       });
@@ -380,7 +439,13 @@
   function renderMethodEditor(node, layerOpts) {
     mainTitleText = "📘 メソッド編集";
     if (activeSlide === "main") inspectorTitle.textContent = mainTitleText;
+    const isAlias = Boolean(node.aliasOf);
+    const viewNode =
+      isAlias && typeof DL.getEffectiveNodeData === "function"
+        ? DL.getEffectiveNodeData(node)
+        : node;
     inspectorBody.innerHTML = `
+      ${isAlias ? `<div class="info-value" style="color:#b45309; background:#fef3c7; padding:6px 8px; border-radius:6px;">エイリアスのためノード情報は編集できません。元要素で編集してください。</div>` : ""}
       <div class="info-group"><span class="info-label">所属クラス (Container)</span><input class="insp-input" id="insp-container"></div>
       <div class="info-group"><span class="info-label">メソッド名</span><input class="insp-input" id="insp-name"></div>
       <div class="info-group"><span class="info-label">引数 (Parameters)</span><input class="insp-input" id="insp-params" placeholder="例: userId: string, status: int"></div>
@@ -388,17 +453,33 @@
       <div class="info-group"><span class="info-label">詳細メモ (グラフ非表示)</span><textarea class="insp-textarea" id="insp-desc" rows="2" placeholder="設計補足メモ..."></textarea></div>
       <button class="btn btn-primary" id="btn-save-method-insp" style="align-self:flex-start;">変更を反映</button>
     `;
-    inspectorBody.querySelector("#insp-container").value = node.container || "";
-    inspectorBody.querySelector("#insp-name").value = node.name || "";
+    inspectorBody.querySelector("#insp-container").value =
+      viewNode.container || "";
+    inspectorBody.querySelector("#insp-name").value = viewNode.name || "";
     inspectorBody.querySelector("#insp-params").value = DL.formatParameters(
-      node.parameters,
+      viewNode.parameters,
     );
     inspectorBody.querySelector("#insp-layer").value = node.layer || "";
-    inspectorBody.querySelector("#insp-desc").value = node.description || "";
+    inspectorBody.querySelector("#insp-desc").value =
+      viewNode.description || "";
+    if (isAlias) {
+      lockAliasControls([
+        "#insp-container",
+        "#insp-name",
+        "#insp-params",
+        "#insp-layer",
+        "#insp-desc",
+        "#btn-save-method-insp",
+      ]);
+    }
 
     inspectorBody
       .querySelector("#btn-save-method-insp")
       .addEventListener("click", () => {
+        if (isAlias) {
+          DL.showToast("エイリアスのため編集できません");
+          return;
+        }
         const containerEl = inspectorBody.querySelector("#insp-container");
         const nameEl = inspectorBody.querySelector("#insp-name");
         const paramsEl = inspectorBody.querySelector("#insp-params");
@@ -456,6 +537,7 @@
           font: cfg.font,
           hidden: cfg.hidden,
         });
+        syncAliasesVis(node.id, false);
         DL.renderLayerDrawer();
         DL.showToast("メソッドを更新しました");
       });
@@ -466,25 +548,46 @@
   function renderEntityEditor(entity) {
     mainTitleText = "📊 テーブル編集";
     if (activeSlide === "main") inspectorTitle.textContent = mainTitleText;
+    const isAlias = Boolean(entity.aliasOf);
+    const viewEnt =
+      isAlias && typeof DL.getEffectiveEntityData === "function"
+        ? DL.getEffectiveEntityData(entity)
+        : entity;
     inspectorBody.innerHTML = `
+      ${isAlias ? `<div class="info-value" style="color:#b45309; background:#fef3c7; padding:6px 8px; border-radius:6px;">エイリアスのためテーブル情報は編集できません。元要素で編集してください。</div>` : ""}
       <div class="info-group"><span class="info-label">物理テーブル名</span><input class="insp-input" id="insp-tbl-name"></div>
       <div class="info-group"><span class="info-label">論理名</span><input class="insp-input" id="insp-tbl-logical"></div>
       <div class="info-group"><span class="info-label">カラム一覧 (1行1カラム)</span><textarea class="insp-textarea" id="insp-tbl-cols" rows="4"></textarea></div>
       <div class="info-group"><span class="info-label">詳細メモ (グラフ非表示)</span><textarea class="insp-textarea" id="insp-tbl-desc" rows="2" placeholder="設計補足メモ..."></textarea></div>
       <button class="btn btn-primary" id="btn-save-tbl-insp" style="align-self:flex-start;">変更を反映</button>
     `;
-    inspectorBody.querySelector("#insp-tbl-name").value = entity.name || "";
+    inspectorBody.querySelector("#insp-tbl-name").value = viewEnt.name || "";
     inspectorBody.querySelector("#insp-tbl-logical").value =
-      entity.logicalName || "";
-    inspectorBody.querySelector("#insp-tbl-cols").value = (entity.columns || [])
+      viewEnt.logicalName || "";
+    inspectorBody.querySelector("#insp-tbl-cols").value = (
+      viewEnt.columns || []
+    )
       .map((c) => c.name)
       .join("\n");
     inspectorBody.querySelector("#insp-tbl-desc").value =
-      entity.description || "";
+      viewEnt.description || "";
+    if (isAlias) {
+      lockAliasControls([
+        "#insp-tbl-name",
+        "#insp-tbl-logical",
+        "#insp-tbl-cols",
+        "#insp-tbl-desc",
+        "#btn-save-tbl-insp",
+      ]);
+    }
 
     inspectorBody
       .querySelector("#btn-save-tbl-insp")
       .addEventListener("click", () => {
+        if (isAlias) {
+          DL.showToast("エイリアスのため編集できません");
+          return;
+        }
         const newName = inspectorBody
           .querySelector("#insp-tbl-name")
           .value.trim();
@@ -529,6 +632,7 @@
 
         const cfg = DL.createVisEntityConfig(entity, null);
         DL.visNodes.update({ id: entity.id, label: cfg.label });
+        syncAliasesVis(entity.id, true);
         DL.showToast("テーブルを更新しました");
       });
     inspectorBody.appendChild(renderAliasControlUI(entity, "entities"));

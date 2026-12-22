@@ -297,6 +297,46 @@
     return target;
   };
 
+  DL.getEffectiveNodeData = function (node, doc) {
+    if (!node) return null;
+    const target = doc || DL.docData;
+    if (!node.aliasOf) return node;
+    const canonicalId = DL.resolveAliasTargetId(node.id, target);
+    if (!canonicalId || canonicalId === node.id) return node;
+    const canon = DL.findElementById(canonicalId, target);
+    if (!canon || (canon.kind === "property") !== (node.kind === "property")) {
+      return node;
+    }
+    return {
+      ...node,
+      container: canon.container,
+      name: canon.name,
+      parameters: Array.isArray(canon.parameters)
+        ? [...canon.parameters]
+        : undefined,
+      propertyType: canon.propertyType,
+      visibility: canon.visibility,
+      description: canon.description,
+    };
+  };
+
+  DL.getEffectiveEntityData = function (entity, doc) {
+    if (!entity) return null;
+    const target = doc || DL.docData;
+    if (!entity.aliasOf) return entity;
+    const canonicalId = DL.resolveAliasTargetId(entity.id, target);
+    if (!canonicalId || canonicalId === entity.id) return entity;
+    const canon = DL.findElementById(canonicalId, target);
+    if (!canon) return entity;
+    return {
+      ...entity,
+      name: canon.name,
+      logicalName: canon.logicalName,
+      columns: Array.isArray(canon.columns) ? [...canon.columns] : [],
+      description: canon.description,
+    };
+  };
+
   DL.normalizeLoadedDocData = function (raw) {
     const safeRaw = raw && typeof raw === "object" ? raw : {};
     const defaultLayers = [

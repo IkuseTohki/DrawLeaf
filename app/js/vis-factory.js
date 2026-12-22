@@ -197,22 +197,28 @@
   };
 
   DL.createVisNodeConfig = function (node, pos) {
-    const rawColor = DL.getNodeBaseColor(node);
     const isAlias = Boolean(node.aliasOf);
+    const effectiveNode =
+      isAlias && typeof DL.getEffectiveNodeData === "function"
+        ? DL.getEffectiveNodeData(node)
+        : node;
+    const rawColor = DL.getNodeBaseColor(effectiveNode);
     const c = isAlias ? applyAliasMutedColor(rawColor) : rawColor;
     const aliasBadge = isAlias ? "↪ [Alias] " : "";
     const isHidden = DL.hiddenLayerIds.has(node.layer);
 
-    if (node.kind === "property") {
+    if (effectiveNode.kind === "property") {
       const sym =
         { private: "-", public: "+", protected: "#", internal: "~" }[
-          node.visibility
+          effectiveNode.visibility
         ] || "";
       const visPrefix = sym ? `${sym} ` : "";
-      const typeSuffix = node.propertyType ? `: ${node.propertyType}` : "";
+      const typeSuffix = effectiveNode.propertyType
+        ? `: ${effectiveNode.propertyType}`
+        : "";
       return buildBaseBoxConfig({
         id: node.id,
-        label: `${aliasBadge}${node.container ? node.container + "\n" : ""}${visPrefix}${node.name}${typeSuffix}`,
+        label: `${aliasBadge}${effectiveNode.container ? effectiveNode.container + "\n" : ""}${visPrefix}${effectiveNode.name}${typeSuffix}`,
         pos,
         color: c,
         margin: 9,
@@ -230,10 +236,10 @@
       });
     }
 
-    const paramsText = DL.formatParameters(node.parameters);
+    const paramsText = DL.formatParameters(effectiveNode.parameters);
     return buildBaseBoxConfig({
       id: node.id,
-      label: `${aliasBadge}${node.container ? node.container + "\n" : ""}${node.name}(${paramsText})`,
+      label: `${aliasBadge}${effectiveNode.container ? effectiveNode.container + "\n" : ""}${effectiveNode.name}(${paramsText})`,
       pos,
       color: c,
       margin: 11,
@@ -252,13 +258,17 @@
   };
 
   DL.createVisEntityConfig = function (ent, pos) {
-    const rawColor = DL.getEntityBaseColor(ent);
     const isAlias = Boolean(ent.aliasOf);
+    const effectiveEnt =
+      isAlias && typeof DL.getEffectiveEntityData === "function"
+        ? DL.getEffectiveEntityData(ent)
+        : ent;
+    const rawColor = DL.getEntityBaseColor(effectiveEnt);
     const c = isAlias ? applyAliasMutedColor(rawColor) : rawColor;
     const aliasBadge = isAlias ? "↪ [Alias] " : "";
     return buildBaseBoxConfig({
       id: ent.id,
-      label: `${aliasBadge}📊 ${ent.name}\n(${ent.logicalName || ent.name})\n[${(ent.columns || []).length} cols]`,
+      label: `${aliasBadge}📊 ${effectiveEnt.name}\n(${effectiveEnt.logicalName || effectiveEnt.name})\n[${(effectiveEnt.columns || []).length} cols]`,
       pos,
       color: c,
       margin: 12,
