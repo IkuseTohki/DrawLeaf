@@ -337,6 +337,46 @@
     };
   };
 
+  function normalizeDupToken(value) {
+    return String(value || "")
+      .trim()
+      .replace(/\s+/g, " ")
+      .toLowerCase();
+  }
+
+  function normalizeParamsSignature(paramsOrText) {
+    const rawList = Array.isArray(paramsOrText)
+      ? paramsOrText.map((p) =>
+          typeof p === "string" ? p : `${p.name || ""}:${p.type || ""}`,
+        )
+      : String(paramsOrText || "").split(",");
+    return rawList
+      .map((s) => normalizeDupToken(s.replace(/\s*:\s*/g, ":")))
+      .filter(Boolean)
+      .join(",");
+  }
+
+  DL.findDuplicateMethodNode = function (
+    container,
+    name,
+    paramsOrText,
+    excludeId = null,
+  ) {
+    const targetContainer = normalizeDupToken(container);
+    const targetName = normalizeDupToken(name);
+    const targetParams = normalizeParamsSignature(paramsOrText);
+    return (DL.docData.nodes || []).find((n) => {
+      if (!n || n.kind === "property") return false;
+      if (n.aliasOf) return false;
+      if (excludeId && n.id === excludeId) return false;
+      return (
+        normalizeDupToken(n.container) === targetContainer &&
+        normalizeDupToken(n.name) === targetName &&
+        normalizeParamsSignature(n.parameters) === targetParams
+      );
+    });
+  };
+
   DL.normalizeLoadedDocData = function (raw) {
     const safeRaw = raw && typeof raw === "object" ? raw : {};
     const defaultLayers = [
