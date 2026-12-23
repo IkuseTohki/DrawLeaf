@@ -408,9 +408,18 @@ main {
   background: #ffffff;
   display: none;
   flex-direction: column;
+  align-items: center;
   overflow: auto;
   padding: 24px 32px;
   z-index: 15;
+}
+#matrix-view > :not(.matrix-card) {
+  width: 100%;
+  max-width: 750px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 12px;
 }
 
 /* ============================================================
@@ -1010,11 +1019,17 @@ main {
   background: #ffffff;
   border: 1px solid var(--border);
   border-radius: 10px;
-  overflow: hidden;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0 auto;
+  overflow-x: auto;
   box-shadow: var(--shadow-sm);
 }
 .matrix-table {
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
+  table-layout: auto;
   border-collapse: collapse;
   font-size: 0.84rem;
   text-align: left;
@@ -1022,6 +1037,7 @@ main {
 .matrix-table th,
 .matrix-table td {
   padding: 10px 14px;
+  white-space: nowrap;
   border-bottom: 1px solid var(--border);
   border-right: 1px solid var(--border);
 }
@@ -1063,6 +1079,19 @@ main {
 .badge-d {
   background: #fee2e2;
   color: #991b1b;
+}
+@media (max-width: 640px) {
+  #matrix-view {
+    align-items: stretch;
+    padding: 14px 10px;
+  }
+  .matrix-card {
+    width: 100%;
+  }
+  .matrix-table th,
+  .matrix-table td {
+    padding: 8px 10px;
+  }
 }
 
 /* ============================================================
