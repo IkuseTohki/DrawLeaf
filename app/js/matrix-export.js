@@ -26,6 +26,9 @@
       DL.network.redraw();
     } else {
       DL.closeLayerDrawer();
+      if (typeof DL.hideInspector === "function") {
+        DL.hideInspector();
+      }
       DL.renderMatrixTable();
     }
     exportDropdown.classList.remove("open");
