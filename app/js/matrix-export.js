@@ -331,8 +331,7 @@
       const layerText = DL.escapeHtml(layer?.color.text || "#475569");
       tbody += `<tr data-row-idx="${rowIdx}"><td class="matrix-jump-row" data-node-id="${DL.escapeHtml(m.id)}"><strong>${DL.escapeHtml(sig)}</strong> <span style="font-size:0.7rem; background:${layerBg}; color:${layerText}; padding:2px 6px; border-radius:4px; margin-left:4px;">${DL.escapeHtml(layer?.name || "")}</span></td>`;
 
-      entities.forEach((ent, pIdx) => {
-        const colIdx = entities.length + pIdx;
+      entities.forEach((ent, colIdx) => {
         const ops = aggregatedOps.get(`${m.id}::${ent.id}`);
         if (ops && ops.size > 0) {
           let b = "";
