@@ -19,7 +19,7 @@ test("マトリクスCSSが中央揃え・コンテンツ幅・狭幅スクロ�
 
   assert.match(css, /#matrix-view\s*\{[^}]*align-items:\s*center/i);
   assert.match(css, /\.matrix-card\s*\{[^}]*width:\s*fit-content/i);
-  assert.match(css, /\.matrix-card\s*\{[^}]*overflow-x:\s*auto/i);
+  assert.match(css, /\.matrix-card\s*\{[^}]*overflow(?:-x)?:\s*auto/i);
   assert.match(css, /\.matrix-table\s*\{[^}]*width:\s*max-content/i);
   assert.match(css, /\.matrix-table\s*\{[^}]*table-layout:\s*auto/i);
   assert.match(

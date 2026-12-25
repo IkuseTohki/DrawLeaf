@@ -9,6 +9,13 @@
   const matrixView = document.getElementById("matrix-view");
   const exportDropdown = document.getElementById("export-dropdown");
 
+  const CRUD_ORDER = ["CREATE", "READ", "UPDATE", "DELETE"];
+  const collator = new Intl.Collator("ja", { sensitivity: "base" });
+
+  DL.matrixOpFilters = DL.matrixOpFilters || new Set(CRUD_ORDER);
+  DL.matrixHiddenRowIds = DL.matrixHiddenRowIds || new Set();
+  DL.matrixHiddenColIds = DL.matrixHiddenColIds || new Set();
+
   DL.switchViewMode = function (mode) {
     DL.currentViewMode = mode;
     const isGraph = mode === "graph";
@@ -50,6 +57,45 @@
         DL.renderMatrixTable();
       });
   });
+
+  // 操作種別（C / R / U / D）フィルタボタン（存在する場合のみバインド）
+  [
+    ["c", "CREATE"],
+    ["r", "READ"],
+    ["u", "UPDATE"],
+    ["d", "DELETE"],
+  ].forEach(([key, op]) => {
+    const btn = document.getElementById(`btn-matrix-op-${key}`);
+    if (!btn) return;
+    btn.classList.toggle("active", DL.matrixOpFilters.has(op));
+    btn.addEventListener("click", () => {
+      if (DL.matrixOpFilters.has(op)) {
+        if (DL.matrixOpFilters.size > 1) DL.matrixOpFilters.delete(op);
+      } else {
+        DL.matrixOpFilters.add(op);
+      }
+      btn.classList.toggle("active", DL.matrixOpFilters.has(op));
+      DL.renderMatrixTable();
+    });
+  });
+
+  const btnResetMatrixVisibility = document.getElementById(
+    "btn-matrix-visibility-reset",
+  );
+  if (btnResetMatrixVisibility) {
+    btnResetMatrixVisibility.addEventListener("click", () => {
+      DL.matrixHiddenRowIds.clear();
+      DL.matrixHiddenColIds.clear();
+      DL.renderMatrixTable();
+    });
+  }
+
+  function getMethodSortLabel(m) {
+    return `${m.container ? m.container + "." : ""}${m.name || ""}`;
+  }
+  function getColSortLabel(item) {
+    return `${item.container ? item.container + "." : ""}${item.name || ""}`;
+  }
 
   // エイリアスIDをオリジナル（カノニカル）IDへ解決するヘルパー
   function resolveCanonicalId(id, itemMap) {
@@ -96,12 +142,27 @@
       return !hasQuery || matchedEntityCanonicalIds.has(e.id);
     });
 
-    const methods = displayNodes.filter((n) => n.kind !== "property");
-    const entities = DL.matrixFilter === "props" ? [] : displayEntities;
-    const props =
+    const methods = displayNodes
+      .filter((n) => n.kind !== "property")
+      .filter((n) => !DL.matrixHiddenRowIds.has(n.id))
+      .sort((a, b) =>
+        collator.compare(getMethodSortLabel(a), getMethodSortLabel(b)),
+      );
+    const entities = (DL.matrixFilter === "props" ? [] : displayEntities)
+      .filter((e) => !DL.matrixHiddenColIds.has(e.id))
+      .sort((a, b) => collator.compare(getColSortLabel(a), getColSortLabel(b)));
+    const props = (
       DL.matrixFilter === "tables"
         ? []
-        : displayNodes.filter((n) => n.kind === "property");
+        : displayNodes.filter((n) => n.kind === "property")
+    )
+      .filter((p) => !DL.matrixHiddenColIds.has(p.id))
+      .sort((a, b) => collator.compare(getColSortLabel(a), getColSortLabel(b)));
+
+    const activeOps =
+      DL.matrixOpFilters && DL.matrixOpFilters.size > 0
+        ? DL.matrixOpFilters
+        : new Set(CRUD_ORDER);
 
     // nodeId / entityId をオリジナルIDへ統合して CRUD 操作を集約
     const aggregatedOps = new Map();
@@ -118,18 +179,89 @@
       }
       if (Array.isArray(c.actions)) {
         c.actions.forEach((a) => {
-          if (a && a.type) opSet.add(a.type);
+          if (a && a.type && activeOps.has(a.type)) opSet.add(a.type);
         });
       }
     });
 
-    return { methods, entities, props, aggregatedOps };
+    // 操作フィルタに一致する CRUD が1件もない行は除外
+    const filteredMethods = methods.filter((m) =>
+      [...entities, ...props].some((col) => {
+        const ops = aggregatedOps.get(`${m.id}::${col.id}`);
+        return ops && ops.size > 0;
+      }),
+    );
+
+    return { methods: filteredMethods, entities, props, aggregatedOps };
+  }
+
+  function jumpToGraphTarget({ nodeId, entityId }) {
+    const targetIds = [nodeId, entityId].filter(Boolean);
+    const matchedEdgeIds = (DL.docData.crudEdges || [])
+      .filter(
+        (e) =>
+          (!nodeId || e.nodeId === nodeId) &&
+          (!entityId || e.entityId === entityId),
+      )
+      .map((e) => e.id)
+      .filter(Boolean);
+
+    DL.highlightedEdgeIds = new Set(matchedEdgeIds);
+    DL.switchViewMode("graph");
+
+    if (typeof DL.highlightEdges === "function") {
+      DL.highlightEdges(matchedEdgeIds);
+    }
+    if (targetIds.length > 0) {
+      if (typeof DL.focusNode === "function") {
+        DL.focusNode(targetIds[0]);
+      } else if (DL.network && typeof DL.network.selectNodes === "function") {
+        DL.network.selectNodes(targetIds);
+        if (typeof DL.network.focus === "function") {
+          DL.network.focus(targetIds[0], { animation: true });
+        }
+      }
+    }
+  }
+
+  function renderVisibilityPanel(allMethods, allCols) {
+    const panel = document.getElementById("matrix-visibility-panel");
+    if (!panel) return;
+    const renderChecks = (items, hiddenSet, kind) =>
+      items
+        .map((it) => {
+          const checked = !hiddenSet.has(it.id) ? "checked" : "";
+          const label = DL.escapeHtml(
+            kind === "row" ? getMethodSortLabel(it) : getColSortLabel(it),
+          );
+          return `<label class="matrix-vis-item"><input type="checkbox" data-vis-kind="${kind}" data-vis-id="${DL.escapeHtml(it.id)}" ${checked}> ${label}</label>`;
+        })
+        .join("");
+    panel.innerHTML =
+      `<div class="matrix-vis-group"><strong>行（メソッド）</strong>${renderChecks(allMethods, DL.matrixHiddenRowIds, "row")}</div>` +
+      `<div class="matrix-vis-group"><strong>列（テーブル/プロパティ）</strong>${renderChecks(allCols, DL.matrixHiddenColIds, "col")}</div>`;
   }
 
   DL.renderMatrixTable = function () {
     const table = document.getElementById("matrix-table-dom");
     table.innerHTML = "";
     const { methods, entities, props, aggregatedOps } = getMatrixData();
+
+    const nodeMap = new Map((DL.docData.nodes || []).map((n) => [n.id, n]));
+    const allMethods = (DL.docData.nodes || [])
+      .filter(
+        (n) => n.kind !== "property" && !(n.aliasOf && nodeMap.has(n.aliasOf)),
+      )
+      .sort((a, b) =>
+        collator.compare(getMethodSortLabel(a), getMethodSortLabel(b)),
+      );
+    const allCols = [
+      ...(DL.docData.entities || []).filter((e) => !e.aliasOf),
+      ...(DL.docData.nodes || []).filter(
+        (n) => n.kind === "property" && !n.aliasOf,
+      ),
+    ].sort((a, b) => collator.compare(getColSortLabel(a), getColSortLabel(b)));
+    renderVisibilityPanel(allMethods, allCols);
 
     if (methods.length === 0 || (entities.length === 0 && props.length === 0)) {
       table.innerHTML = `<tr><td style="padding:28px; text-align:center; color:#94a3b8;">表示するメソッドまたは対象（テーブル/プロパティ）がありません</td></tr>`;
@@ -138,23 +270,24 @@
 
     let thead = `<thead><tr><th>メソッド / レイヤー</th>`;
     entities.forEach((ent) => {
-      thead += `<th class="table-header">📊 ${DL.escapeHtml(ent.name)}<br><span style="font-size:0.7rem; font-weight:normal; color:#64748b;">${DL.escapeHtml(ent.logicalName || "Table")}</span></th>`;
+      thead += `<th class="table-header matrix-jump-col" data-entity-id="${DL.escapeHtml(ent.id)}">📊 ${DL.escapeHtml(ent.name)}<br><span style="font-size:0.7rem; font-weight:normal; color:#64748b;">${DL.escapeHtml(ent.logicalName || "Table")}</span></th>`;
     });
     props.forEach((prop) => {
       const propMeta = `${prop.container || "Prop"}${prop.propertyType ? ": " + prop.propertyType : ""}`;
-      thead += `<th class="prop-header">🏷️ ${DL.escapeHtml(prop.name)}<br><span style="font-size:0.7rem; font-weight:normal; color:#7c3aed;">${DL.escapeHtml(propMeta)}</span></th>`;
+      thead += `<th class="prop-header matrix-jump-col" data-node-id="${DL.escapeHtml(prop.id)}">🏷️ ${DL.escapeHtml(prop.name)}<br><span style="font-size:0.7rem; font-weight:normal; color:#7c3aed;">${DL.escapeHtml(propMeta)}</span></th>`;
     });
     thead += `</tr></thead>`;
 
     let tbody = `<tbody>`;
-    methods.forEach((m) => {
+    methods.forEach((m, rowIdx) => {
       const layer = DL.docData.layers.find((l) => l.id === m.layer);
       const sig = `${m.container ? m.container + "." : ""}${m.name}(${DL.formatParameters(m.parameters)})`;
       const layerBg = DL.escapeHtml(layer?.color.background || "#f1f5f9");
       const layerText = DL.escapeHtml(layer?.color.text || "#475569");
-      tbody += `<tr><td><strong>${DL.escapeHtml(sig)}</strong> <span style="font-size:0.7rem; background:${layerBg}; color:${layerText}; padding:2px 6px; border-radius:4px; margin-left:4px;">${DL.escapeHtml(layer?.name || "")}</span></td>`;
+      tbody += `<tr data-row-idx="${rowIdx}"><td class="matrix-jump-row" data-node-id="${DL.escapeHtml(m.id)}"><strong>${DL.escapeHtml(sig)}</strong> <span style="font-size:0.7rem; background:${layerBg}; color:${layerText}; padding:2px 6px; border-radius:4px; margin-left:4px;">${DL.escapeHtml(layer?.name || "")}</span></td>`;
 
-      entities.forEach((ent) => {
+      entities.forEach((ent, pIdx) => {
+        const colIdx = entities.length + pIdx;
         const ops = aggregatedOps.get(`${m.id}::${ent.id}`);
         if (ops && ops.size > 0) {
           let b = "";
@@ -165,13 +298,14 @@
             b += `<span class="crud-badge badge-u">U</span>`;
           if (ops.has("DELETE"))
             b += `<span class="crud-badge badge-d">D</span>`;
-          tbody += `<td>${b}</td>`;
+          tbody += `<td class="matrix-jump-cell" data-row-idx="${rowIdx}" data-col-idx="${colIdx}" data-node-id="${DL.escapeHtml(m.id)}" data-entity-id="${DL.escapeHtml(ent.id)}">${b}</td>`;
         } else {
-          tbody += `<td style="color:#cbd5e1; text-align:center;">-</td>`;
+          tbody += `<td data-row-idx="${rowIdx}" data-col-idx="${colIdx}" style="color:#cbd5e1; text-align:center;">-</td>`;
         }
       });
 
-      props.forEach((prop) => {
+      props.forEach((prop, pIdx) => {
+        const colIdx = entities.length + pIdx;
         const ops = aggregatedOps.get(`${m.id}::${prop.id}`);
         if (ops && ops.size > 0) {
           let b = "";
@@ -179,16 +313,84 @@
             b += `<span class="crud-badge badge-r" style="background:#e0e7ff; color:#3730a3;">R</span>`;
           if (ops.has("UPDATE"))
             b += `<span class="crud-badge badge-u" style="background:#fef3c7; color:#92400e;">U</span>`;
-          tbody += `<td>${b}</td>`;
+          tbody += `<td class="matrix-jump-cell" data-row-idx="${rowIdx}" data-col-idx="${colIdx}" data-node-id="${DL.escapeHtml(m.id)}" data-node-target-id="${DL.escapeHtml(prop.id)}">${b}</td>`;
         } else {
-          tbody += `<td style="color:#cbd5e1; text-align:center;">-</td>`;
+          tbody += `<td data-row-idx="${rowIdx}" data-col-idx="${colIdx}" style="color:#cbd5e1; text-align:center;">-</td>`;
         }
       });
       tbody += `</tr>`;
     });
     tbody += `</tbody>`;
     table.innerHTML = thead + tbody;
+
+    // クリックでグラフへジャンプ（イベント委譲）
+    table.onclick = (e) => {
+      const cell = e.target.closest(".matrix-jump-cell");
+      if (cell) {
+        jumpToGraphTarget({
+          nodeId: cell.dataset.nodeId,
+          entityId: cell.dataset.entityId || cell.dataset.nodeTargetId || "",
+        });
+        return;
+      }
+      const rowHdr = e.target.closest(".matrix-jump-row");
+      if (rowHdr) {
+        jumpToGraphTarget({ nodeId: rowHdr.dataset.nodeId });
+        return;
+      }
+      const colHdr = e.target.closest(".matrix-jump-col");
+      if (colHdr) {
+        jumpToGraphTarget({
+          entityId: colHdr.dataset.entityId || colHdr.dataset.nodeId || "",
+        });
+      }
+    };
+
+    // 十字ホバーハイライト
+    const clearHover = () => {
+      table
+        .querySelectorAll(
+          ".matrix-hover-row, .matrix-hover-col, .matrix-hover-cell",
+        )
+        .forEach((el) =>
+          el.classList.remove(
+            "matrix-hover-row",
+            "matrix-hover-col",
+            "matrix-hover-cell",
+          ),
+        );
+    };
+    table.onmouseover = (e) => {
+      const td = e.target.closest("td[data-col-idx]");
+      const tr = e.target.closest("tr[data-row-idx]");
+      clearHover();
+      if (tr) tr.classList.add("matrix-hover-row");
+      if (td) {
+        const cIdx = td.dataset.colIdx;
+        td.classList.add("matrix-hover-cell");
+        table
+          .querySelectorAll(
+            `td[data-col-idx="${cIdx}"], thead th:nth-child(${Number(cIdx) + 2})`,
+          )
+          .forEach((el) => el.classList.add("matrix-hover-col"));
+      }
+    };
+    table.onmouseleave = clearHover;
   };
+
+  // 列/行の表示切替チェックボックス委譲
+  document.addEventListener("change", (e) => {
+    const cb =
+      e.target.closest && e.target.closest("input[data-vis-kind][data-vis-id]");
+    if (!cb) return;
+    const set =
+      cb.dataset.visKind === "row"
+        ? DL.matrixHiddenRowIds
+        : DL.matrixHiddenColIds;
+    if (cb.checked) set.delete(cb.dataset.visId);
+    else set.add(cb.dataset.visId);
+    DL.renderMatrixTable();
+  });
 
   function getTimestampStr() {
     const d = new Date();

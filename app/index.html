@@ -270,33 +270,95 @@
       <!-- CRUDマトリクスビュー -->
       <div id="matrix-view">
         <div
+          class="matrix-header"
           style="
             display: flex;
+            flex-direction: column;
             align-items: center;
-            justify-content: space-between;
+            justify-content: center;
+            gap: 10px;
             margin-bottom: 14px;
+            width: 100%;
+            max-width: 960px;
           "
         >
           <h2 style="font-size: 1.1rem; color: #0f172a">📊 CRUDマトリクス表</h2>
           <div
             style="
               display: flex;
-              gap: 4px;
-              background: #f1f5f9;
-              padding: 3px;
-              border-radius: 8px;
-              border: 1px solid var(--border);
+              flex-wrap: wrap;
+              align-items: center;
+              justify-content: center;
+              gap: 8px;
             "
           >
-            <button class="view-btn active" id="btn-matrix-filter-all">
-              すべて
-            </button>
-            <button class="view-btn" id="btn-matrix-filter-tables">
-              📊 テーブルのみ
-            </button>
-            <button class="view-btn" id="btn-matrix-filter-props">
-              🏷️ プロパティのみ
-            </button>
+            <div
+              style="
+                display: flex;
+                gap: 4px;
+                background: #f1f5f9;
+                padding: 3px;
+                border-radius: 8px;
+                border: 1px solid var(--border);
+              "
+            >
+              <button class="view-btn active" id="btn-matrix-filter-all">
+                すべて
+              </button>
+              <button class="view-btn" id="btn-matrix-filter-tables">
+                📊 テーブルのみ
+              </button>
+              <button class="view-btn" id="btn-matrix-filter-props">
+                🏷️ プロパティのみ
+              </button>
+            </div>
+
+            <div
+              style="
+                display: flex;
+                gap: 4px;
+                background: #f1f5f9;
+                padding: 3px;
+                border-radius: 8px;
+                border: 1px solid var(--border);
+              "
+            >
+              <button class="view-btn active" id="btn-matrix-op-c">C</button>
+              <button class="view-btn active" id="btn-matrix-op-r">R</button>
+              <button class="view-btn active" id="btn-matrix-op-u">U</button>
+              <button class="view-btn active" id="btn-matrix-op-d">D</button>
+            </div>
+
+            <details class="matrix-visibility-details">
+              <summary class="btn" style="list-style: none; cursor: pointer">
+                👁️ 行・列表示
+              </summary>
+              <div
+                class="matrix-visibility-popover"
+                style="
+                  display: flex;
+                  flex-direction: column;
+                  gap: 8px;
+                  padding: 10px 12px;
+                  border: 1px solid var(--border);
+                  border-radius: 8px;
+                  background: #ffffff;
+                  box-shadow: var(--shadow-sm);
+                  margin-top: 6px;
+                  max-height: 260px;
+                  overflow: auto;
+                "
+              >
+                <div id="matrix-visibility-panel"></div>
+                <button
+                  class="btn"
+                  id="btn-matrix-visibility-reset"
+                  style="justify-content: center"
+                >
+                  すべて表示に戻す
+                </button>
+              </div>
+            </details>
           </div>
         </div>
         <div class="matrix-card">
@@ -524,8 +586,7 @@
         <div class="form-group">
           <label>カラム一覧 (1行に1カラム)</label>
           <textarea id="table-columns" rows="5">
-user_id&#10;email&#10;status&#10;updated_at</textarea
-          >
+user_id&#10;email&#10;status&#10;updated_at</textarea>
         </div>
         <div class="modal-actions">
           <button class="btn" id="btn-cancel-table">キャンセル</button>
