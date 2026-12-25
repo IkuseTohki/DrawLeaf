@@ -28,3 +28,18 @@ test("マトリクスCSSが中央揃え・コンテンツ幅・狭幅スクロ�
   );
   assert.match(css, /@media\s*\(max-width:\s*640px\)/i);
 });
+
+test("マトリクスの sticky ヘッダーと右側表示切替パネルのスタイルが定義されている", () => {
+  const css = readStyleCss();
+
+  assert.match(css, /\.matrix-table\s+thead\s+th\s*\{[^}]*position:\s*sticky/i);
+  assert.match(
+    css,
+    /\.matrix-table\s+tbody\s+td:first-child\s*\{[^}]*position:\s*sticky/i,
+  );
+  assert.match(css, /\.matrix-visibility-drawer\s*\{[^}]*display:\s*none/i);
+  assert.match(
+    css,
+    /\.matrix-visibility-drawer\.open\s*\{[^}]*display:\s*flex/i,
+  );
+});
