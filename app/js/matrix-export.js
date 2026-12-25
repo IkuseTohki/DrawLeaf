@@ -8,6 +8,13 @@
   const btnViewMatrix = document.getElementById("btn-view-matrix");
   const matrixView = document.getElementById("matrix-view");
   const exportDropdown = document.getElementById("export-dropdown");
+  const visibilityDrawer = document.getElementById("matrix-visibility-drawer");
+  const btnToggleVisibility = document.getElementById(
+    "btn-toggle-matrix-visibility",
+  );
+  const btnCloseVisibility = document.getElementById(
+    "btn-close-matrix-visibility",
+  );
 
   const CRUD_ORDER = ["CREATE", "READ", "UPDATE", "DELETE"];
   const collator = new Intl.Collator("ja", { sensitivity: "base" });
@@ -15,6 +22,30 @@
   DL.matrixOpFilters = DL.matrixOpFilters || new Set(CRUD_ORDER);
   DL.matrixHiddenRowIds = DL.matrixHiddenRowIds || new Set();
   DL.matrixHiddenColIds = DL.matrixHiddenColIds || new Set();
+
+  function syncVisibilityDrawerState(isOpen) {
+    if (visibilityDrawer && visibilityDrawer.classList) {
+      visibilityDrawer.classList.toggle("open", Boolean(isOpen));
+    }
+    if (btnToggleVisibility && btnToggleVisibility.classList) {
+      btnToggleVisibility.classList.toggle("active-toggle", Boolean(isOpen));
+    }
+  }
+
+  DL.openMatrixVisibilityDrawer = function () {
+    syncVisibilityDrawerState(true);
+  };
+  DL.closeMatrixVisibilityDrawer = function () {
+    syncVisibilityDrawerState(false);
+  };
+  DL.toggleMatrixVisibilityDrawer = function () {
+    const next = !(
+      visibilityDrawer &&
+      visibilityDrawer.classList &&
+      visibilityDrawer.classList.contains("open")
+    );
+    syncVisibilityDrawerState(next);
+  };
 
   DL.switchViewMode = function (mode) {
     DL.currentViewMode = mode;
@@ -37,6 +68,9 @@
         DL.hideInspector();
       }
       DL.renderMatrixTable();
+    }
+    if (isGraph) {
+      DL.closeMatrixVisibilityDrawer();
     }
     exportDropdown.classList.remove("open");
   };
@@ -87,6 +121,17 @@
       DL.matrixHiddenRowIds.clear();
       DL.matrixHiddenColIds.clear();
       DL.renderMatrixTable();
+    });
+  }
+
+  if (btnToggleVisibility) {
+    btnToggleVisibility.addEventListener("click", () => {
+      DL.toggleMatrixVisibilityDrawer();
+    });
+  }
+  if (btnCloseVisibility) {
+    btnCloseVisibility.addEventListener("click", () => {
+      DL.closeMatrixVisibilityDrawer();
     });
   }
 

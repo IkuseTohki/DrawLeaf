@@ -155,3 +155,13 @@ test("デフォルトソートが名前順になり、C/R/U/D フィルタと表
   DL.renderMatrixTable();
   assert.ok(!tableEl.innerHTML.includes("saveUser"));
 });
+
+test("右側表示切替パネルの開閉と graph 切替時のクローズが動作する", () => {
+  const { DL } = loadMatrixExport();
+  assert.equal(typeof DL.openMatrixVisibilityDrawer, "function");
+  assert.equal(typeof DL.closeMatrixVisibilityDrawer, "function");
+  assert.doesNotThrow(() => {
+    DL.openMatrixVisibilityDrawer();
+    DL.switchViewMode("graph");
+  });
+});

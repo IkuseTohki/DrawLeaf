@@ -1126,6 +1126,76 @@ main {
   }
 }
 
+/* マトリクス行・列表示パネル（右側フローティング） */
+.matrix-visibility-drawer {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 320px;
+  max-width: calc(100% - 28px);
+  max-height: calc(100% - 36px);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-float);
+  padding: 14px 16px;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 35;
+  backdrop-filter: blur(10px);
+}
+.matrix-visibility-drawer.open {
+  display: flex;
+}
+.matrix-vis-toolbar {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.matrix-vis-toolbar .btn {
+  flex: 1;
+  justify-content: center;
+  font-size: 0.75rem;
+}
+.matrix-visibility-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.matrix-vis-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.matrix-vis-group > strong {
+  font-size: 0.72rem;
+  color: var(--text-sub);
+  letter-spacing: 0.02em;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.matrix-vis-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  color: var(--text-main);
+  cursor: pointer;
+}
+.matrix-vis-item:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.matrix-vis-item input[type="checkbox"] {
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
 /* ============================================================
    右クリックコンテキストメニュー
    ============================================================ */

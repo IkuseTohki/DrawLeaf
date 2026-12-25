@@ -328,43 +328,39 @@
               <button class="view-btn active" id="btn-matrix-op-u">U</button>
               <button class="view-btn active" id="btn-matrix-op-d">D</button>
             </div>
-
-            <details class="matrix-visibility-details">
-              <summary class="btn" style="list-style: none; cursor: pointer">
-                👁️ 行・列表示
-              </summary>
-              <div
-                class="matrix-visibility-popover"
-                style="
-                  display: flex;
-                  flex-direction: column;
-                  gap: 8px;
-                  padding: 10px 12px;
-                  border: 1px solid var(--border);
-                  border-radius: 8px;
-                  background: #ffffff;
-                  box-shadow: var(--shadow-sm);
-                  margin-top: 6px;
-                  max-height: 260px;
-                  overflow: auto;
-                "
-              >
-                <div id="matrix-visibility-panel"></div>
-                <button
-                  class="btn"
-                  id="btn-matrix-visibility-reset"
-                  style="justify-content: center"
-                >
-                  すべて表示に戻す
-                </button>
-              </div>
-            </details>
+            <button class="btn" id="btn-toggle-matrix-visibility">
+              🎛️ 行・列表示
+            </button>
           </div>
         </div>
         <div class="matrix-card">
           <table class="matrix-table" id="matrix-table-dom"></table>
         </div>
       </div>
+
+      <!-- 右側パネル: マトリクス行・列の表示切替 -->
+      <aside
+        id="matrix-visibility-drawer"
+        class="matrix-visibility-drawer"
+        aria-label="行・列の表示切替"
+      >
+        <div class="drawer-header">
+          <span>🎛️ 行・列の表示切替</span>
+          <button
+            class="close-icon-btn"
+            id="btn-close-matrix-visibility"
+            title="閉じる"
+          >
+            ✕
+          </button>
+        </div>
+        <div class="matrix-vis-toolbar">
+          <button class="btn" id="btn-matrix-visibility-reset">
+            すべて表示に戻す
+          </button>
+        </div>
+        <div id="matrix-visibility-panel" class="matrix-visibility-panel"></div>
+      </aside>
     </main>
 
     <!-- 右クリックコンテキストメニュー -->
