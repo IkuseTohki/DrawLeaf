@@ -329,23 +329,27 @@
 
   function getHiddenReasonForNode(targetId) {
     const node = (DL.docData.nodes || []).find((n) => n.id === targetId);
+    const visItem =
+      DL.visNodes && typeof DL.visNodes.get === "function"
+        ? DL.visNodes.get(targetId)
+        : null;
+    const hiddenByVis = Boolean(visItem && visItem.hidden);
+    if (DL.jumpCore && typeof DL.jumpCore.evaluateHiddenReason === "function") {
+      return DL.jumpCore.evaluateHiddenReason({
+        item: node || null,
+        kind: node ? "node" : null,
+        hiddenLayerIds: DL.hiddenLayerIds,
+        isVisHidden: hiddenByVis,
+      });
+    }
     const hiddenByLayer = Boolean(
       node &&
       node.layer &&
       DL.hiddenLayerIds &&
       DL.hiddenLayerIds.has(node.layer),
     );
-    const visItem =
-      DL.visNodes && typeof DL.visNodes.get === "function"
-        ? DL.visNodes.get(targetId)
-        : null;
-    const hiddenByVis = Boolean(visItem && visItem.hidden);
     if (!hiddenByLayer && !hiddenByVis) return null;
-    return {
-      hiddenByLayer,
-      hiddenByVis,
-      layerId: node ? node.layer : null,
-    };
+    return { hiddenByLayer, hiddenByVis, layerId: node ? node.layer : null };
   }
 
   function revealHiddenNodeOnly(targetId, reason) {
@@ -412,55 +416,61 @@
   DL.promptHiddenElementJump = promptRevealAndJump;
 
   function resolveDefaultJumpMessage(targetId, options) {
-    if (typeof options.toastMessage === "string") {
-      return options.toastMessage;
+    const info =
+      DL.jumpCore && typeof DL.jumpCore.classifyTarget === "function"
+        ? DL.jumpCore.classifyTarget(targetId, DL.docData)
+        : null;
+    if (
+      DL.jumpCore &&
+      typeof DL.jumpCore.resolveDefaultJumpMessage === "function"
+    ) {
+      return DL.jumpCore.resolveDefaultJumpMessage(info, options);
     }
-    if (options.jumpKind === "portal") {
-      return "ペア側へジャンプしました";
-    }
-    if (options.jumpKind === "alias") {
-      return "元要素へジャンプしました";
-    }
-    const isCallEdge = (DL.docData.callEdges || []).some(
-      (e) => e.id === targetId,
-    );
-    const isCrudEdge = (DL.docData.crudEdges || []).some(
-      (e) => e.id === targetId,
-    );
-    if (isCallEdge || isCrudEdge) {
-      return "エッジへジャンプしました";
-    }
+    if (typeof options.toastMessage === "string") return options.toastMessage;
+    if (options.jumpKind === "portal") return "ペア側へジャンプしました";
+    if (options.jumpKind === "alias") return "元要素へジャンプしました";
+    if (info && info.isEdge) return "エッジへジャンプしました";
     return "要素へジャンプしました";
   }
 
   DL.jumpToElement = function (targetId, options = {}) {
     if (!targetId) return false;
-    const isNode = (DL.docData.nodes || []).some((n) => n.id === targetId);
-    const isEntity = (DL.docData.entities || []).some((e) => e.id === targetId);
-    const isAnnotation = (DL.docData.annotations || []).some(
-      (a) => a.id === targetId,
-    );
-    const isCallEdge = (DL.docData.callEdges || []).some(
-      (e) => e.id === targetId,
-    );
-    const isCrudEdge = (DL.docData.crudEdges || []).some(
-      (e) => e.id === targetId,
-    );
+    const visItem =
+      DL.visNodes && typeof DL.visNodes.get === "function"
+        ? DL.visNodes.get(targetId)
+        : null;
+    const plan =
+      DL.jumpCore && typeof DL.jumpCore.planJump === "function"
+        ? DL.jumpCore.planJump({
+            targetId,
+            versionId: options.versionId || null,
+            currentVersionId: options.currentVersionId || null,
+            catalog: DL.docData,
+            hiddenLayerIds: DL.hiddenLayerIds,
+            isVisHidden: Boolean(visItem && visItem.hidden),
+            skipHiddenPrompt: Boolean(options._skipHiddenPrompt),
+            resolveCanonicalId: options.resolveCanonical
+              ? DL.resolveAliasTargetId
+              : null,
+          })
+        : null;
 
-    if (!isNode && !isEntity && !isAnnotation && !isCallEdge && !isCrudEdge) {
+    const info = plan
+      ? { exists: plan.status !== "not_found", isEdge: Boolean(plan.isEdge) }
+      : null;
+    if (plan ? plan.status === "not_found" : !info) {
       if (!options.silentToast) {
         DL.showToast("ジャンプ先の要素が見つかりません");
       }
       return false;
     }
 
-    const isEdge = isCallEdge || isCrudEdge;
-    if (!isEdge && !options._skipHiddenPrompt) {
-      const reason = getHiddenReasonForNode(targetId);
-      if (reason) {
-        return promptRevealAndJump(targetId, reason, options);
-      }
+    if (plan && plan.status === "hidden_prompt") {
+      return promptRevealAndJump(plan.targetId, plan.reason, options);
     }
+
+    const resolvedTargetId = plan ? plan.targetId : targetId;
+    const isEdge = Boolean(plan && plan.isEdge);
 
     try {
       const viewPos = DL.network.getViewPosition();
@@ -480,22 +490,22 @@
     const shouldOpenInspector = options.openInspector !== false;
 
     if (isEdge) {
-      if (DL.visEdges && DL.visEdges.get(targetId)) {
-        DL.network.selectEdges([targetId]);
+      if (DL.visEdges && DL.visEdges.get(resolvedTargetId)) {
+        DL.network.selectEdges([resolvedTargetId]);
       }
       if (shouldOpenInspector && typeof DL.showEdgeInspector === "function") {
-        DL.showEdgeInspector(targetId);
+        DL.showEdgeInspector(resolvedTargetId);
       }
     } else {
-      if (DL.visNodes && DL.visNodes.get(targetId)) {
-        DL.network.selectNodes([targetId]);
-        DL.network.focus(targetId, {
+      if (DL.visNodes && DL.visNodes.get(resolvedTargetId)) {
+        DL.network.selectNodes([resolvedTargetId]);
+        DL.network.focus(resolvedTargetId, {
           scale: Math.max(DL.network.getScale(), 1.0),
           animation: true,
         });
       }
       if (shouldOpenInspector && typeof DL.showNodeInspector === "function") {
-        DL.showNodeInspector(targetId);
+        DL.showNodeInspector(resolvedTargetId);
       }
     }
 
@@ -505,7 +515,7 @@
         DL.hideToast(placement);
       }
     } else {
-      const msg = resolveDefaultJumpMessage(targetId, options);
+      const msg = resolveDefaultJumpMessage(resolvedTargetId, options);
       if (msg) {
         DL.showToast(msg, { placement });
       }

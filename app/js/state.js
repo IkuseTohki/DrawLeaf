@@ -143,10 +143,19 @@
   DL.undoStack = [];
   DL.redoStack = [];
 
-  DL.jumpHistory = [];
   DL.MAX_JUMP_HISTORY = 15;
+  const jumpHistoryStore =
+    DL.jumpCore && typeof DL.jumpCore.createJumpHistory === "function"
+      ? DL.jumpCore.createJumpHistory(DL.MAX_JUMP_HISTORY)
+      : null;
+  DL.jumpHistory = jumpHistoryStore ? jumpHistoryStore.list() : [];
   DL.pushJumpHistory = function (snapshot) {
     if (!snapshot) return;
+    if (jumpHistoryStore) {
+      jumpHistoryStore.push(snapshot);
+      DL.jumpHistory = jumpHistoryStore.list();
+      return;
+    }
     DL.jumpHistory.push(snapshot);
     if (DL.jumpHistory.length > DL.MAX_JUMP_HISTORY) DL.jumpHistory.shift();
   };
