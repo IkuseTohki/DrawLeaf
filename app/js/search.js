@@ -98,80 +98,58 @@
     const selected = DL.network.getSelectedNodes();
     const centerId =
       selected && selected.length > 0 ? selected[0] : DL.focusCenterNodeId;
+    const existingIds = new Set([
+      ...(DL.docData.nodes || []).map((n) => n.id),
+      ...(DL.docData.entities || []).map((e) => e.id),
+      ...(DL.docData.annotations || []).map((a) => a.id),
+    ]);
+    const edges = [
+      ...(DL.docData.callEdges || []).map((e) => ({
+        id: e.id,
+        fromId: e.fromNodeId,
+        toId: e.toNodeId,
+      })),
+      ...(DL.docData.crudEdges || []).map((e) => ({
+        id: e.id,
+        fromId: e.nodeId,
+        toId: e.entityId,
+      })),
+    ];
+    const attachedLinks = (DL.docData.annotations || [])
+      .filter((ann) => ann.kind === "callout" && ann.attachedTo)
+      .map((ann) => ({
+        id: `callout_link_${ann.id}`,
+        ownerId: ann.id,
+        targetId: ann.attachedTo,
+      }));
 
-    const exists =
-      centerId &&
-      (DL.docData.nodes.some((n) => n.id === centerId) ||
-        DL.docData.entities.some((e) => e.id === centerId) ||
-        (DL.docData.annotations || []).some((a) => a.id === centerId));
-
-    if (!exists) {
-      DL.focusCenterNodeId = null;
+    if (
+      DL.focusCore &&
+      typeof DL.focusCore.computeFocusNeighborhood === "function"
+    ) {
+      const result = DL.focusCore.computeFocusNeighborhood({
+        centerId,
+        existingIds,
+        edges,
+        attachedLinks,
+        resolveCanonicalId:
+          typeof DL.resolveAliasTargetId === "function"
+            ? DL.resolveAliasTargetId
+            : undefined,
+        getGroupIds:
+          typeof DL.getAliasGroupIds === "function"
+            ? DL.getAliasGroupIds
+            : undefined,
+      });
+      if (!result.valid) {
+        DL.focusCenterNodeId = null;
+        return;
+      }
+      DL.focusCenterNodeId = result.centerId;
+      focusedNodeSet = result.nodeIds;
+      focusedEdgeSet = result.edgeIds;
       return;
     }
-
-    const canonicalCenter =
-      typeof DL.resolveAliasTargetId === "function"
-        ? DL.resolveAliasTargetId(centerId)
-        : centerId;
-    const centerGroup =
-      typeof DL.getAliasGroupIds === "function"
-        ? DL.getAliasGroupIds(canonicalCenter)
-        : new Set([centerId]);
-
-    DL.focusCenterNodeId = canonicalCenter;
-    centerGroup.forEach((id) => focusedNodeSet.add(id));
-
-    const addGroup = (id) => {
-      if (typeof DL.getAliasGroupIds === "function") {
-        DL.getAliasGroupIds(id).forEach((gid) => focusedNodeSet.add(gid));
-      } else {
-        focusedNodeSet.add(id);
-      }
-    };
-
-    (DL.docData.callEdges || []).forEach((edge) => {
-      const fromC =
-        typeof DL.resolveAliasTargetId === "function"
-          ? DL.resolveAliasTargetId(edge.fromNodeId)
-          : edge.fromNodeId;
-      const toC =
-        typeof DL.resolveAliasTargetId === "function"
-          ? DL.resolveAliasTargetId(edge.toNodeId)
-          : edge.toNodeId;
-      if (fromC === canonicalCenter || toC === canonicalCenter) {
-        focusedEdgeSet.add(edge.id);
-        addGroup(edge.fromNodeId);
-        addGroup(edge.toNodeId);
-      }
-    });
-
-    (DL.docData.crudEdges || []).forEach((edge) => {
-      const nodeC =
-        typeof DL.resolveAliasTargetId === "function"
-          ? DL.resolveAliasTargetId(edge.nodeId)
-          : edge.nodeId;
-      const entC =
-        typeof DL.resolveAliasTargetId === "function"
-          ? DL.resolveAliasTargetId(edge.entityId)
-          : edge.entityId;
-      if (nodeC === canonicalCenter || entC === canonicalCenter) {
-        focusedEdgeSet.add(edge.id);
-        addGroup(edge.nodeId);
-        addGroup(edge.entityId);
-      }
-    });
-
-    (DL.docData.annotations || []).forEach((ann) => {
-      const linkId = `callout_link_${ann.id}`;
-      if (ann.id === centerId && ann.attachedTo) {
-        focusedEdgeSet.add(linkId);
-        focusedNodeSet.add(ann.attachedTo);
-      } else if (ann.attachedTo === centerId) {
-        focusedEdgeSet.add(linkId);
-        focusedNodeSet.add(ann.id);
-      }
-    });
   }
 
   DL.setFocusMode = function (enabled, centerNodeId = null) {
