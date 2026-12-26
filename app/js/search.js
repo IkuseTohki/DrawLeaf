@@ -301,31 +301,17 @@
   let lastRegexToastQuery = "";
 
   function buildMatcher(query) {
-    if (!query) return null;
-    const flags = matchCase ? "" : "i";
-    try {
-      if (useRegex) {
+    if (DL.searchCore && typeof DL.searchCore.createMatcher === "function") {
+      const matcher = DL.searchCore.createMatcher(query, {
+        matchCase,
+        useRegex,
+      });
+      if (matcher && !matcher.isInvalidRegex) {
         lastRegexToastQuery = "";
-        return new RegExp(query, flags);
       }
-      if (query.includes("*") || query.includes("?")) {
-        const esc = query
-          .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-          .replace(/\*/g, ".*")
-          .replace(/\?/g, ".");
-        return new RegExp(esc, flags);
-      }
-      return {
-        test: (t) => {
-          if (t === undefined || t === null) return false;
-          const src = matchCase ? String(t) : String(t).toLowerCase();
-          const q = matchCase ? query : query.toLowerCase();
-          return src.includes(q);
-        },
-      };
-    } catch (e) {
-      return { isInvalidRegex: true };
+      return matcher;
     }
+    return null;
   }
 
   DL.performSearch = function (query) {
@@ -382,50 +368,117 @@
       return;
     }
 
-    (DL.docData.nodes || []).forEach((n) => {
-      const layer = (DL.docData.layers || []).find((l) => l.id === n.layer);
-      const layerName = layer ? layer.name : "";
-      let reason = "";
-      if (n.kind === "property") {
-        if (matcher.test(n.name)) reason = `プロパティ: ${n.name}`;
-        else if (matcher.test(n.container || ""))
-          reason = `クラス: ${n.container}`;
-        else if (n.propertyType && matcher.test(n.propertyType))
-          reason = `型: ${n.propertyType}`;
-        else if (matcher.test(layerName)) reason = `レイヤー: ${layerName}`;
-        else if (n.description && matcher.test(n.description))
-          reason = `メモ一致`;
-        if (reason) {
-          DL.matchedResults.push({
-            id: n.id,
-            kind: "property",
-            title: `${n.container ? n.container + "." : ""}${n.name}`,
-            sub: `プロパティ | ${layerName}${n.aliasOf ? " | ↪ Alias" : ""}`,
-            reason,
-          });
-          DL.matchedNodeIds.push(n.id);
-        }
-      } else {
-        const pStr = DL.formatParameters(n.parameters);
-        if (matcher.test(n.name)) reason = `メソッド: ${n.name}()`;
-        else if (matcher.test(n.container || ""))
-          reason = `クラス: ${n.container}`;
-        else if (pStr && matcher.test(pStr)) reason = `引数: (${pStr})`;
-        else if (matcher.test(layerName)) reason = `レイヤー: ${layerName}`;
-        else if (n.description && matcher.test(n.description))
-          reason = `メモ一致`;
-        if (reason) {
-          DL.matchedResults.push({
-            id: n.id,
-            kind: "method",
-            title: `${n.container ? n.container + "." : ""}${n.name}(${pStr})`,
-            sub: `メソッド | ${layerName}${n.aliasOf ? " | ↪ Alias" : ""}`,
-            reason,
-          });
-          DL.matchedNodeIds.push(n.id);
-        }
-      }
-    });
+    const layerNameById = new Map(
+      (DL.docData.layers || []).map((l) => [l.id, l.name]),
+    );
+    const searchEntries = [
+      ...(DL.docData.nodes || []).map((n) => ({
+        id: n.id,
+        sourceKind: "node",
+        item: n,
+        layerName: layerNameById.get(n.layer) || "",
+      })),
+      ...(DL.docData.entities || []).map((ent) => ({
+        id: ent.id,
+        sourceKind: "entity",
+        item: ent,
+      })),
+      ...(DL.docData.annotations || []).map((ann) => ({
+        id: ann.id,
+        sourceKind: "annotation",
+        item: ann,
+      })),
+    ];
+
+    const outcome =
+      DL.searchCore && typeof DL.searchCore.searchItems === "function"
+        ? DL.searchCore.searchItems(searchEntries, DL.currentSearchQuery, {
+            matchCase,
+            useRegex,
+            matchItem(entry, activeMatcher) {
+              if (entry.sourceKind === "node") {
+                const n = entry.item;
+                const layerName = entry.layerName;
+                if (n.kind === "property") {
+                  let reason = "";
+                  if (activeMatcher.test(n.name))
+                    reason = `プロパティ: ${n.name}`;
+                  else if (activeMatcher.test(n.container || ""))
+                    reason = `クラス: ${n.container}`;
+                  else if (n.propertyType && activeMatcher.test(n.propertyType))
+                    reason = `型: ${n.propertyType}`;
+                  else if (activeMatcher.test(layerName))
+                    reason = `レイヤー: ${layerName}`;
+                  else if (n.description && activeMatcher.test(n.description))
+                    reason = "メモ一致";
+                  if (!reason) return null;
+                  return {
+                    id: n.id,
+                    kind: "property",
+                    title: `${n.container ? n.container + "." : ""}${n.name}`,
+                    sub: `プロパティ | ${layerName}${n.aliasOf ? " | ↪ Alias" : ""}`,
+                    reason,
+                  };
+                }
+                const pStr = DL.formatParameters(n.parameters);
+                let reason = "";
+                if (activeMatcher.test(n.name))
+                  reason = `メソッド: ${n.name}()`;
+                else if (activeMatcher.test(n.container || ""))
+                  reason = `クラス: ${n.container}`;
+                else if (pStr && activeMatcher.test(pStr))
+                  reason = `引数: (${pStr})`;
+                else if (activeMatcher.test(layerName))
+                  reason = `レイヤー: ${layerName}`;
+                else if (n.description && activeMatcher.test(n.description))
+                  reason = "メモ一致";
+                if (!reason) return null;
+                return {
+                  id: n.id,
+                  kind: "method",
+                  title: `${n.container ? n.container + "." : ""}${n.name}(${pStr})`,
+                  sub: `メソッド | ${layerName}${n.aliasOf ? " | ↪ Alias" : ""}`,
+                  reason,
+                };
+              }
+              if (entry.sourceKind === "entity") {
+                const ent = entry.item;
+                const matchedCols = (ent.columns || []).filter((c) =>
+                  activeMatcher.test(c.name),
+                );
+                let reason = "";
+                if (activeMatcher.test(ent.name))
+                  reason = `テーブル: ${ent.name}`;
+                else if (activeMatcher.test(ent.logicalName || ""))
+                  reason = `論理名: ${ent.logicalName}`;
+                else if (matchedCols.length > 0)
+                  reason = `カラム: ${matchedCols.map((c) => c.name).join(", ")}`;
+                else if (ent.description && activeMatcher.test(ent.description))
+                  reason = "メモ一致";
+                if (!reason) return null;
+                return {
+                  id: ent.id,
+                  kind: "table",
+                  title: `📊 ${ent.name}`,
+                  sub: `${ent.logicalName || "Table"}${ent.aliasOf ? " | ↪ Alias" : ""}`,
+                  reason,
+                };
+              }
+              const ann = entry.item;
+              if (!activeMatcher.test(ann.text)) return null;
+              return {
+                id: ann.id,
+                kind: ann.kind,
+                title: ann.text,
+                sub: "付属アイテム",
+                reason: `一致: ${ann.text}`,
+              };
+            },
+          })
+        : { results: [], matchedIds: [] };
+
+    DL.matchedResults = outcome.results;
+    DL.matchedNodeIds = outcome.matchedIds;
 
     (DL.docData.entities || []).forEach((ent) => {
       const matchedCols = (ent.columns || []).filter((c) =>
