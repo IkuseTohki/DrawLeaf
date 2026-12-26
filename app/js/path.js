@@ -37,79 +37,45 @@
     return items;
   }
 
-  function buildAdjacency() {
-    const adj = new Map();
-    const canon = (id) =>
-      typeof DL.resolveAliasTargetId === "function"
-        ? DL.resolveAliasTargetId(id)
-        : id;
-    const addEdge = (from, to, edgeId) => {
-      const f = canon(from);
-      const t = canon(to);
-      if (!f || !t) return;
-      if (!adj.has(f)) adj.set(f, []);
-      adj.get(f).push({ to: t, edgeId });
-    };
-
-    (DL.docData.callEdges || []).forEach((e) =>
-      addEdge(e.fromNodeId, e.toNodeId, e.id),
-    );
-    (DL.docData.crudEdges || []).forEach((e) =>
-      addEdge(e.nodeId, e.entityId, e.id),
-    );
-    (DL.docData.annotations || []).forEach((a) => {
-      if (a.kind === "callout" && a.attachedTo) {
-        addEdge(a.id, a.attachedTo, `callout_link_${a.id}`);
-      }
-    });
-    return adj;
+  function collectPathEdges() {
+    return [
+      ...(DL.docData.callEdges || []).map((e) => ({
+        id: e.id,
+        fromId: e.fromNodeId,
+        toId: e.toNodeId,
+      })),
+      ...(DL.docData.crudEdges || []).map((e) => ({
+        id: e.id,
+        fromId: e.nodeId,
+        toId: e.entityId,
+      })),
+      ...(DL.docData.annotations || [])
+        .filter((a) => a.kind === "callout" && a.attachedTo)
+        .map((a) => ({
+          id: `callout_link_${a.id}`,
+          fromId: a.id,
+          toId: a.attachedTo,
+        })),
+    ];
   }
 
   DL.findShortestDirectedPath = function (startId, endId) {
     if (!startId || !endId) return null;
-    const cStart =
+    const resolveCanonicalId =
       typeof DL.resolveAliasTargetId === "function"
-        ? DL.resolveAliasTargetId(startId)
-        : startId;
-    const cEnd =
-      typeof DL.resolveAliasTargetId === "function"
-        ? DL.resolveAliasTargetId(endId)
-        : endId;
-    if (cStart === cEnd) {
-      return { nodeIds: [cStart], edgeIds: [] };
-    }
-    startId = cStart;
-    endId = cEnd;
+        ? DL.resolveAliasTargetId
+        : undefined;
 
-    const adj = buildAdjacency();
-    const queue = [startId];
-    const visited = new Set([startId]);
-    const prev = new Map();
-
-    while (queue.length > 0) {
-      const cur = queue.shift();
-      const neighbors = adj.get(cur) || [];
-      for (const { to, edgeId } of neighbors) {
-        if (visited.has(to)) continue;
-        visited.add(to);
-        prev.set(to, { fromNodeId: cur, edgeId });
-        if (to === endId) {
-          const nodeIds = [endId];
-          const edgeIds = [];
-          let trace = endId;
-          while (trace !== startId) {
-            const step = prev.get(trace);
-            if (!step) break;
-            if (step.edgeId) edgeIds.push(step.edgeId);
-            nodeIds.push(step.fromNodeId);
-            trace = step.fromNodeId;
-          }
-          nodeIds.reverse();
-          edgeIds.reverse();
-          return { nodeIds, edgeIds };
-        }
-        queue.push(to);
-      }
+    if (
+      DL.pathCore &&
+      typeof DL.pathCore.findShortestDirectedPath === "function"
+    ) {
+      return DL.pathCore.findShortestDirectedPath({
+        startId,
+        endId,
+        edges: collectPathEdges(),
+        resolveCanonicalId,
+      });
     }
     return null;
   };
